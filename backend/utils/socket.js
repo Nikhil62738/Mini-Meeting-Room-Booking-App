@@ -5,7 +5,7 @@ let io = null;
 /**
  * Initializes Socket.IO on the shared HTTP server and manages room subscriptions.
  */
-function initSocket(httpServer, allowedOrigins = ['http://localhost:5173']) {
+function initSocket(httpServer, allowedOrigins = ['http://localhost:5173','https://miniroombooking.netlify.app']) {
   io = new Server(httpServer, {
     cors: {
       origin: (origin, callback) => {
