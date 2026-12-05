@@ -15,8 +15,7 @@ function getSocketBaseUrl() {
   if (import.meta.env.VITE_SOCKET_URL) {
     return import.meta.env.VITE_SOCKET_URL;
   }
-  const apiBase =
-    import.meta.env.VITE_API_BASE_URL || 'https://miniroombooking.netlify.app/api';
+  const apiBase = import.meta.env.VITE_API_BASE_URL || '/api';
   return apiBase.replace(/\/api\/?$/, '');
 }
 
