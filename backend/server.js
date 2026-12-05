@@ -36,7 +36,10 @@ const {
 const app = express();
 
 // Configure CORS for single or comma-separated allowed origins
-const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+const allowedOrigins = (
+  process.env.CORS_ORIGIN ||
+  'http://localhost:5173,https://miniroombooking.netlify.app'
+)
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);

@@ -3,7 +3,8 @@ import axios from 'axios';
 export const TOKEN_STORAGE_KEY = 'roomflow_token';
 
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'https://miniroombooking.netlify.app/api';
+  import.meta.env.VITE_API_BASE_URL ||
+  'https://meeting-room-booking-ht53.onrender.com/api';
 
 const api = axios.create({
   baseURL: API_BASE_URL,

@@ -15,7 +15,9 @@ function getSocketBaseUrl() {
   if (import.meta.env.VITE_SOCKET_URL) {
     return import.meta.env.VITE_SOCKET_URL;
   }
-  const apiBase = import.meta.env.VITE_API_BASE_URL || '/api';
+  const apiBase =
+    import.meta.env.VITE_API_BASE_URL ||
+    'https://meeting-room-booking-ht53.onrender.com/api';
   return apiBase.replace(/\/api\/?$/, '');
 }
 
