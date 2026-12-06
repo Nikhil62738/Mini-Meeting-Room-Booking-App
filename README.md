@@ -67,7 +67,7 @@ CORS_ORIGIN=https://miniroombooking.netlify.app
 FRONTEND_URL=https://miniroombooking.netlify.app
 ```
 
-Set the Brevo email/SMS credentials and sender values in Render when enabling transactional messages. Keep secrets in the host's environment settings, never in source control. For Brevo SMTP on Render Free, set `BREVO_SMTP_PORT=2525`; Render blocks outbound SMTP ports 25, 465, and 587 on Free web services. A Brevo REST API key (`xkeysib-`) uses HTTPS and needs no SMTP port. The API health check is `GET /api/health`.
+Set the Brevo email/SMS credentials and sender values in Render when enabling transactional messages. Keep secrets in the host's environment settings, never in source control. The Brevo SMTP integration uses port `2525` automatically because Render Free blocks outbound SMTP ports 25, 465, and 587. A Brevo REST API key (`xkeysib-`) uses HTTPS and needs no SMTP port. The API health check is `GET /api/health`.
 
 ### Netlify frontend
 
