@@ -9,7 +9,7 @@ A MERN application for reserving meeting rooms and coordinating in person and vi
 - Employee booking limits and configurable approval rules for Managers and Admins.
 - Department scoped Manager views and approval actions.
 - Live booking and availability updates through Socket.IO.
-- Team meeting invitations, email and SMS reminders, and password reset email.
+- Team meeting invitations, email and SMS reminders, and six-digit email OTP password resets.
 - QR check in, attendance, completion, and no show tracking.
 - Booking history, Excel and PDF exports, analytics, room administration, and notifications.
 - JWT authentication, role based authorization, input validation, rate limiting, and audit history.

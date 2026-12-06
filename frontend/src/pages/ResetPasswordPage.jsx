@@ -12,7 +12,8 @@ export default function ResetPasswordPage() {
   const navigate = useNavigate();
   const toast = useToast();
 
-  const [token, setToken] = useState(searchParams.get('token') || '');
+  const [email, setEmail] = useState(searchParams.get('email') || '');
+  const [otp, setOtp] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
@@ -22,8 +23,8 @@ export default function ResetPasswordPage() {
     e.preventDefault();
     setError('');
 
-    if (!token.trim() || !password) {
-      setError('Reset token and new password are required.');
+    if (!email.trim() || !/^\d{6}$/.test(otp.trim()) || !password) {
+      setError('Enter your email, the six-digit code, and a new password.');
       return;
     }
     if (!isStrongPassword(password)) {
@@ -37,7 +38,7 @@ export default function ResetPasswordPage() {
 
     setSubmitting(true);
     try {
-      await authService.resetPassword({ token: token.trim(), password });
+      await authService.resetPassword({ email: email.trim(), otp: otp.trim(), password });
       toast.success('Password reset successfully! Please sign in.');
       navigate('/login', { replace: true });
     } catch (err) {
@@ -58,7 +59,7 @@ export default function ResetPasswordPage() {
           <div>
             <h1 className="text-lg font-bold text-slate-900">Reset Password</h1>
             <p className="text-xs text-slate-500">
-              Enter your reset token and choose a new password
+              Enter the code sent to your email and choose a new password
             </p>
           </div>
         </div>
@@ -72,14 +73,31 @@ export default function ResetPasswordPage() {
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              Reset Token
+              Email Address
+            </label>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@company.com"
+              autoComplete="email"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              Email Verification Code
             </label>
             <input
               type="text"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Paste reset token"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="Enter 6-digit code"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 font-mono text-sm tracking-[0.3em] text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
 

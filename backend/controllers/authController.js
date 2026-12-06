@@ -156,24 +156,16 @@ async function forgotPassword(req, res, next) {
     }
 
     const user = await User.findOne({ email });
-    let resetTokenForTests;
     if (user) {
-      const rawToken = user.createPasswordResetToken();
-      resetTokenForTests = rawToken;
+      const otp = user.createPasswordResetOtp();
       await user.save({ validateBeforeSave: false });
-      const frontendUrl = (process.env.FRONTEND_URL || 'https://miniroombooking.netlify.app').replace(/\/$/, '');
-      const resetUrl = `${frontendUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
-      await sendPasswordResetEmail(user.email, resetUrl);
+      await sendPasswordResetEmail(user.email, otp);
     }
 
-    const response = {
+    return res.status(200).json({
       success: true,
-      message: 'If an account exists with that email, a password reset link has been sent.',
-    };
-    if (process.env.NODE_ENV === 'test' && resetTokenForTests) {
-      response.data = { resetToken: resetTokenForTests, expiresInMinutes: 15 };
-    }
-    return res.status(200).json(response);
+      message: 'If an account exists with that email, a password reset code has been sent.',
+    });
   } catch (err) {
     return next(err);
   }
@@ -184,11 +176,13 @@ async function forgotPassword(req, res, next) {
  */
 async function resetPassword(req, res, next) {
   try {
-    const { token, password } = req.body;
-    if (!token || !password) {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const otp = String(req.body.otp || '').trim();
+    const { password } = req.body;
+    if (!email || !/^\d{6}$/.test(otp) || !password) {
       return res.status(400).json({
         success: false,
-        message: 'Reset token and new password are required.',
+        message: 'Email, six-digit verification code, and new password are required.',
       });
     }
 
@@ -199,26 +193,50 @@ async function resetPassword(req, res, next) {
       });
     }
 
-    const hashedToken = crypto
-      .createHash('sha256')
-      .update(String(token).trim())
+    const otpSecret = process.env.PASSWORD_RESET_OTP_SECRET || process.env.JWT_SECRET;
+    const hashedOtp = crypto
+      .createHmac('sha256', otpSecret || 'roomflow_dev_reset_otp_secret')
+      .update(otp)
       .digest('hex');
 
-    const user = await User.findOne({
-      resetPasswordToken: hashedToken,
-      resetPasswordExpires: { $gt: new Date() },
-    }).select('+resetPasswordToken +resetPasswordExpires');
+    const user = await User.findOne({ email }).select(
+      '+resetPasswordToken +resetPasswordExpires +resetPasswordOtpAttempts'
+    );
 
-    if (!user) {
+    if (
+      !user ||
+      !user.resetPasswordToken ||
+      !user.resetPasswordExpires ||
+      user.resetPasswordExpires <= new Date() ||
+      user.resetPasswordOtpAttempts >= 5
+    ) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid or expired password reset token.',
+        message: 'Invalid or expired verification code. Request a new code and try again.',
+      });
+    }
+
+    const storedHash = Buffer.from(user.resetPasswordToken, 'hex');
+    const providedHash = Buffer.from(hashedOtp, 'hex');
+    const validOtp = storedHash.length === providedHash.length &&
+      crypto.timingSafeEqual(storedHash, providedHash);
+    if (!validOtp) {
+      user.resetPasswordOtpAttempts += 1;
+      if (user.resetPasswordOtpAttempts >= 5) {
+        user.resetPasswordToken = undefined;
+        user.resetPasswordExpires = undefined;
+      }
+      await user.save({ validateBeforeSave: false });
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid or expired verification code. Request a new code and try again.',
       });
     }
 
     user.password = String(password);
     user.resetPasswordToken = undefined;
     user.resetPasswordExpires = undefined;
+    user.resetPasswordOtpAttempts = 0;
     await user.save();
 
     return res.status(200).json({
@@ -313,6 +331,7 @@ async function changePassword(req, res, next) {
     user.password = String(newPassword);
     user.resetPasswordToken = undefined;
     user.resetPasswordExpires = undefined;
+    user.resetPasswordOtpAttempts = 0;
     await user.save();
 
     return res.status(200).json({

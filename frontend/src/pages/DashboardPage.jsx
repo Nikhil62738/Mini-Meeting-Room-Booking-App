@@ -254,13 +254,6 @@ export default function DashboardPage() {
               Chronological snapshot of scheduled meetings
             </p>
           </div>
-          <Link
-            to="/bookings"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 transition-colors hover:text-indigo-700"
-          >
-            <span>View all bookings</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
         </div>
 
         {bookingsLoading ? (

@@ -24,6 +24,11 @@ const dateAfterDays = (days) => {
 const bookingTestDate = dateAfterDays(5);
 const approvalTestDate = dateAfterDays(6);
 
+function latestPasswordResetOtp() {
+  const email = getSentEmailsLog().find((item) => item.eventType === 'PASSWORD_RESET');
+  return email?.text?.match(/\b\d{6}\b/)?.[0];
+}
+
 async function request(baseUrl, path, { token, ...options } = {}) {
   const headers = {
     'Content-Type': 'application/json',
@@ -161,9 +166,9 @@ async function runPhaseTests() {
         body: JSON.stringify({ email: 'aarav@roomflow.com' }),
       });
       assert.strictEqual(forgotRes.status, 200);
-      const resetToken = forgotRes.body.data.resetToken;
-      assert.ok(resetToken);
       assert.ok(getSentEmailsLog().some((email) => email.eventType === 'PASSWORD_RESET'));
+      const resetOtp = latestPasswordResetOtp();
+      assert.match(resetOtp || '', /^\d{6}$/);
       const unknownEmailRes = await request(baseUrl, '/api/auth/forgot-password', {
         method: 'POST',
         body: JSON.stringify({ email: 'not-registered@roomflow.com' }),
@@ -173,12 +178,12 @@ async function runPhaseTests() {
 
       const resetRes = await request(baseUrl, '/api/auth/reset-password', {
         method: 'POST',
-        body: JSON.stringify({ token: resetToken, password: 'ResetPassword@789' }),
+        body: JSON.stringify({ email: 'aarav@roomflow.com', otp: resetOtp, password: 'ResetPassword@789' }),
       });
       assert.strictEqual(resetRes.status, 200);
       const reusedTokenRes = await request(baseUrl, '/api/auth/reset-password', {
         method: 'POST',
-        body: JSON.stringify({ token: resetToken, password: 'AnotherPassword@123' }),
+        body: JSON.stringify({ email: 'aarav@roomflow.com', otp: resetOtp, password: 'AnotherPassword@123' }),
       });
       assert.strictEqual(reusedTokenRes.status, 400);
 
@@ -193,6 +198,7 @@ async function runPhaseTests() {
         method: 'POST',
         body: JSON.stringify({ email: 'aarav@roomflow.com' }),
       });
+      const outstandingOtp = latestPasswordResetOtp();
       const changeAfterForgot = await request(baseUrl, '/api/auth/change-password', {
         method: 'PUT',
         token: loginAfterReset.body.data.token,
@@ -205,7 +211,8 @@ async function runPhaseTests() {
       const invalidatedReset = await request(baseUrl, '/api/auth/reset-password', {
         method: 'POST',
         body: JSON.stringify({
-          token: outstandingReset.body.data.resetToken,
+          email: 'aarav@roomflow.com',
+          otp: outstandingOtp,
           password: 'AnotherPassword@123',
         }),
       });

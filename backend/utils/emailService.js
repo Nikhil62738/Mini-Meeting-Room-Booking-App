@@ -144,6 +144,7 @@ async function sendEmail({ to, subject, text, html, eventType = 'GENERAL' }) {
       eventType,
       provider,
       messageId,
+      ...(isTest ? { text } : {}),
       sentAt: new Date().toISOString(),
     });
     if (sentEmailsLog.length > 100) sentEmailsLog.pop();
@@ -288,12 +289,12 @@ async function sendTeamMeetingInviteEmail(recipientEmail, booking, managerName) 
   });
 }
 
-async function sendPasswordResetEmail(recipientEmail, resetUrl) {
+async function sendPasswordResetEmail(recipientEmail, otp) {
   return sendEmail({
     to: recipientEmail,
-    subject: 'Reset your RoomFlow password',
-    text: `Use this link to reset your password. The link expires in 15 minutes: ${resetUrl}`,
-    html: `<p>Use the link below to reset your RoomFlow password. It expires in 15 minutes.</p><p><a href="${resetUrl}">Reset password</a></p>`,
+    subject: 'Your RoomFlow password reset code',
+    text: `Your RoomFlow password reset code is ${otp}. It expires in 15 minutes. If you did not request this code, you can ignore this email.`,
+    html: `<p>Your RoomFlow password reset code is:</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px">${otp}</p><p>This code expires in 15 minutes. If you did not request it, you can ignore this email.</p>`,
     eventType: 'PASSWORD_RESET',
   });
 }

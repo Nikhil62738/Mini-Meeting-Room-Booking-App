@@ -67,6 +67,11 @@ const userSchema = new mongoose.Schema(
       type: Date,
       select: false,
     },
+    resetPasswordOtpAttempts: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
   },
   {
     timestamps: true,
@@ -76,6 +81,7 @@ const userSchema = new mongoose.Schema(
         delete ret.password;
         delete ret.resetPasswordToken;
         delete ret.resetPasswordExpires;
+        delete ret.resetPasswordOtpAttempts;
         delete ret.__v;
         return ret;
       },
@@ -94,14 +100,19 @@ userSchema.methods.comparePassword = function comparePassword(candidate) {
   return bcrypt.compare(candidate, this.password);
 };
 
-userSchema.methods.createPasswordResetToken = function createPasswordResetToken() {
-  const rawToken = crypto.randomBytes(32).toString('hex');
+userSchema.methods.createPasswordResetOtp = function createPasswordResetOtp() {
+  const otp = crypto.randomInt(0, 1000000).toString().padStart(6, '0');
+  const secret = process.env.PASSWORD_RESET_OTP_SECRET || process.env.JWT_SECRET;
+  if (!secret && process.env.NODE_ENV === 'production') {
+    throw new Error('PASSWORD_RESET_OTP_SECRET or JWT_SECRET must be configured in production.');
+  }
   this.resetPasswordToken = crypto
-    .createHash('sha256')
-    .update(rawToken)
+    .createHmac('sha256', secret || 'roomflow_dev_reset_otp_secret')
+    .update(otp)
     .digest('hex');
   this.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
-  return rawToken;
+  this.resetPasswordOtpAttempts = 0;
+  return otp;
 };
 
 /**

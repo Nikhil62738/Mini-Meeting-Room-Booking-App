@@ -2,7 +2,6 @@ import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
   CalendarPlus,
-  CalendarDays,
   CalendarCheck,
   CalendarRange,
   QrCode,
@@ -31,7 +30,6 @@ export default function Sidebar({ isOpen, onClose }) {
     { to: '/meeting', label: 'Video Meetings', icon: Video },
     { to: '/check-in', label: 'QR Check-In', icon: QrCode },
     { to: '/my-bookings', label: 'My Bookings', icon: CalendarCheck },
-    { to: '/bookings', label: 'All Bookings', icon: CalendarDays },
     { to: '/history', label: 'Booking History', icon: History },
     { to: '/notifications', label: 'Notifications', icon: Bell },
   ];
