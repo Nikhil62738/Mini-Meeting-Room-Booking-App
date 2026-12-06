@@ -39,7 +39,12 @@ export default function App() {
       <ToastProvider>
         <AuthProvider>
           <SocketProvider>
-            <BrowserRouter>
+            <BrowserRouter
+              future={{
+                v7_startTransition: true,
+                v7_relativeSplatPath: true,
+              }}
+            >
             <Routes>
             {/* Public Auth Routes */}
             <Route path="/login" element={<LoginPage />} />

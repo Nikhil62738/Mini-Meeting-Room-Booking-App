@@ -7,11 +7,11 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'https://miniroombooking.netlify.app',
+        target: 'http://localhost:5000',
         changeOrigin: true,
       },
       '/socket.io': {
-        target: 'https://miniroombooking.netlify.app',
+        target: 'http://localhost:5000',
         ws: true,
         changeOrigin: true,
       },

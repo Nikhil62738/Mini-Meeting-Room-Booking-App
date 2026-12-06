@@ -15,6 +15,10 @@ function getSocketBaseUrl() {
   if (import.meta.env.VITE_SOCKET_URL) {
     return import.meta.env.VITE_SOCKET_URL;
   }
+  if (import.meta.env.DEV) {
+    // Use Vite's same-origin websocket proxy during local development.
+    return window.location.origin;
+  }
   const apiBase =
     import.meta.env.VITE_API_BASE_URL ||
     'https://meeting-room-booking-ht53.onrender.com/api';
@@ -30,7 +34,7 @@ export function SocketProvider({ children }) {
   useEffect(() => {
     const socketInstance = io(getSocketBaseUrl(), {
       transports: ['websocket', 'polling'],
-      autoConnect: true,
+      autoConnect: false,
     });
 
     socketInstance.on('connect', () => {
@@ -45,8 +49,12 @@ export function SocketProvider({ children }) {
     });
 
     setSocket(socketInstance);
+    // StrictMode runs an extra setup/cleanup cycle in development. Deferring
+    // connect lets that discarded instance clean up before opening a socket.
+    const connectTimer = window.setTimeout(() => socketInstance.connect(), 0);
 
     return () => {
+      window.clearTimeout(connectTimer);
       socketInstance.disconnect();
     };
   }, []);

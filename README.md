@@ -37,7 +37,7 @@ Requirements: Node.js 18 or newer and MongoDB.
 4. Start the frontend from `frontend/` with `npm run dev`.
 5. Open the local Vite URL, normally `http://localhost:5173`.
 
-The Vite development proxy forwards `/api` and `/socket.io` to the deployed backend by default. Set the frontend environment variables if you use a different API host.
+The Vite development proxy forwards `/api` and `/socket.io` to the local backend at `http://localhost:5000`. Set the frontend environment variables if you want the local frontend to use a different API host.
 
 ## Frontend Environment
 
@@ -67,7 +67,7 @@ CORS_ORIGIN=https://miniroombooking.netlify.app
 FRONTEND_URL=https://miniroombooking.netlify.app
 ```
 
-Set the Brevo email/SMS credentials and sender values in Render when enabling transactional messages. Keep secrets in the host's environment settings, never in source control. The API health check is `GET /api/health`.
+Set the Brevo email/SMS credentials and sender values in Render when enabling transactional messages. Keep secrets in the host's environment settings, never in source control. For Brevo SMTP on Render Free, set `BREVO_SMTP_PORT=2525`; Render blocks outbound SMTP ports 25, 465, and 587 on Free web services. A Brevo REST API key (`xkeysib-`) uses HTTPS and needs no SMTP port. The API health check is `GET /api/health`.
 
 ### Netlify frontend
 

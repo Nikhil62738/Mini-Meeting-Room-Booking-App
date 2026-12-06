@@ -40,8 +40,10 @@ function getTransporter() {
 
   if (!isTest && brevoSmtpKey && brevoSmtpUser) {
     transporter = nodemailer.createTransport({
-      host: 'smtp-relay.brevo.com',
-      port: Number(process.env.SMTP_PORT) || 587,
+      host: process.env.BREVO_SMTP_HOST || 'smtp-relay.brevo.com',
+      // Render Free blocks outbound SMTP on 25/465/587. Brevo also supports
+      // port 2525, so prefer it unless a dedicated Brevo port is configured.
+      port: Number(process.env.BREVO_SMTP_PORT) || 2525,
       secure: false,
       auth: {
         user: brevoSmtpUser,

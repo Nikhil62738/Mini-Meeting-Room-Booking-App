@@ -71,6 +71,14 @@ async function authenticate(req, res, next) {
         message: 'Invalid authentication token.',
       });
     }
+    // Deleted or deactivated accounts can leave a valid JWT in browser storage.
+    // Treat these as expected authentication failures instead of server errors.
+    if (err.statusCode === 401 || err.statusCode === 403) {
+      return res.status(err.statusCode).json({
+        success: false,
+        message: err.message,
+      });
+    }
     return next(err);
   }
 }
