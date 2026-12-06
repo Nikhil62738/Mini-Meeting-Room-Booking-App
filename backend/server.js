@@ -101,12 +101,22 @@ async function initializeAppData() {
   } catch {
     // Index does not exist on fresh DBs
   }
-  await Booking.syncIndexes();
   await Promise.all([
     Room.seedDefaults(),
     User.seedDefaults(),
     BookingPolicy.getActivePolicy(),
   ]);
+
+  const rooms = await Room.find().select('_id name').lean();
+  await Promise.all(
+    rooms.map((room) =>
+      Booking.updateMany(
+        { roomId: null, roomName: room.name },
+        { $set: { roomId: room._id } }
+      )
+    )
+  );
+  await Booking.syncIndexes();
 }
 
 async function startServer() {

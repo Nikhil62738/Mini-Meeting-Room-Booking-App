@@ -53,7 +53,9 @@ async function runTests() {
 
     console.log(`\nRunning Meeting Room Booking API Tests on ${baseUrl}\n`);
 
-    const testDate = '2026-12-05';
+    const testDateObj = new Date();
+    testDateObj.setUTCDate(testDateObj.getUTCDate() + 5);
+    const testDate = testDateObj.toISOString().slice(0, 10);
     let primaryBookingId = null;
 
     // 1. Create a valid booking (10:00 AM - 11:00 AM in Conference Room A)
@@ -256,17 +258,16 @@ async function runTests() {
       assert.strictEqual(res.body.data[0].userName, 'Nikhil Chopade');
     });
 
-    // 9. Cancel an existing booking
-    await test('9. Cancel an existing booking (200 OK)', async () => {
+    // 9. Anonymous callers cannot cancel an existing booking
+    await test('9. Require authentication to cancel an existing booking', async () => {
       assert.ok(primaryBookingId, 'Expected primaryBookingId to be set');
       const res = await request(baseUrl, `/api/bookings/${primaryBookingId}`, {
         method: 'DELETE',
       });
-      assert.strictEqual(res.status, 200);
-      assert.strictEqual(res.body.success, true);
+      assert.strictEqual(res.status, 403);
 
       const getRes = await request(baseUrl, `/api/bookings/${primaryBookingId}`);
-      assert.strictEqual(getRes.status, 404);
+      assert.strictEqual(getRes.status, 401);
     });
 
     // 10. Cancel a nonexistent booking

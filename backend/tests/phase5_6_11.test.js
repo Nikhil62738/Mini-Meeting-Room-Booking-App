@@ -18,9 +18,31 @@ const {
   clearSentEmailsLog,
 } = require('../utils/emailService');
 const { runReminderCheck } = require('../utils/reminderScheduler');
+const { getCurrentDateTimeInZone } = require('../utils/timeUtils');
 
 process.env.MONGODB_URI =
   process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/meeting_room_booking_test';
+
+
+function getFutureDate(days = 5) {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function getNearMeetingSlot() {
+  const current = getCurrentDateTimeInZone();
+  let date = current.date;
+  let startMinutes = current.minutes + 5;
+  if (startMinutes + 60 > 1440) {
+    const next = new Date(`${date}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    date = next.toISOString().slice(0, 10);
+    startMinutes = 5;
+  }
+  const toTime = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  return { date, startMinutes, startTime: toTime(startMinutes), endTime: toTime(startMinutes + 60) };
+}
 
 async function request(baseUrl, path, { token, ...options } = {}) {
   const headers = {
@@ -259,6 +281,18 @@ async function runPhase5_6_11Tests() {
       });
       assert.strictEqual(created.status, 201);
       const bId = created.body.data.id;
+      const earlyQr = await request(baseUrl, `/api/bookings/${bId}/qr`, { token: empToken });
+      assert.strictEqual(earlyQr.status, 200);
+      const earlyCheckIn = await request(baseUrl, '/api/bookings/verify-qr', {
+        method: 'POST', token: empToken,
+        body: JSON.stringify({ token: earlyQr.body.data.qrToken }),
+      });
+      assert.strictEqual(earlyCheckIn.status, 400);
+      const nearSlot = getNearMeetingSlot();
+      await Booking.updateOne({ _id: bId }, { $set: {
+        bookingDate: nearSlot.date, startTime: nearSlot.startTime, endTime: nearSlot.endTime,
+        startMinutes: nearSlot.startMinutes, endMinutes: nearSlot.startMinutes + 60,
+      } });
 
       const qrRes = await request(baseUrl, `/api/bookings/${bId}/qr`, {
         token: empToken,
@@ -288,7 +322,7 @@ async function runPhase5_6_11Tests() {
       await request(baseUrl, `/api/bookings/${bId}`, {
         method: 'PATCH',
         token: empToken,
-        body: JSON.stringify({ startTime: '10:00', endTime: '11:00' }),
+        body: JSON.stringify({ bookingDate: getFutureDate(20), startTime: '10:00', endTime: '11:00' }),
       });
       const outdatedRes = await request(baseUrl, '/api/bookings/verify-qr', {
         method: 'POST',

@@ -288,6 +288,16 @@ async function sendTeamMeetingInviteEmail(recipientEmail, booking, managerName) 
   });
 }
 
+async function sendPasswordResetEmail(recipientEmail, resetUrl) {
+  return sendEmail({
+    to: recipientEmail,
+    subject: 'Reset your RoomFlow password',
+    text: `Use this link to reset your password. The link expires in 15 minutes: ${resetUrl}`,
+    html: `<p>Use the link below to reset your RoomFlow password. It expires in 15 minutes.</p><p><a href="${resetUrl}">Reset password</a></p>`,
+    eventType: 'PASSWORD_RESET',
+  });
+}
+
 function getSentEmailsLog() {
   return [...sentEmailsLog];
 }
@@ -305,6 +315,7 @@ module.exports = {
   sendBookingRescheduledEmail,
   sendBookingReminderEmail,
   sendTeamMeetingInviteEmail,
+  sendPasswordResetEmail,
   getSentEmailsLog,
   clearSentEmailsLog,
 };

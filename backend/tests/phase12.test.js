@@ -21,9 +21,31 @@ const {
   clearSentEmailsLog,
 } = require('../utils/emailService');
 const { runReminderCheck } = require('../utils/reminderScheduler');
+const { getCurrentDateTimeInZone } = require('../utils/timeUtils');
 
 process.env.MONGODB_URI =
   process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/meeting_room_booking_test';
+
+
+function getNearMeetingSlot() {
+  const current = getCurrentDateTimeInZone();
+  let date = current.date;
+  let startMinutes = current.minutes + 5;
+  if (startMinutes + 60 > 1440) {
+    const next = new Date(`${date}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    date = next.toISOString().slice(0, 10);
+    startMinutes = 5;
+  }
+  const toTime = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  return { date, startMinutes, startTime: toTime(startMinutes), endTime: toTime(startMinutes + 60) };
+}
+
+function getFutureDate(days = 5) {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 async function request(baseUrl, path, { token, raw = false, ...options } = {}) {
   const headers = {
@@ -229,6 +251,124 @@ async function runPhase12Tests() {
       });
     });
 
+    await test('Booking ownership, manager department scope, display-name isolation, and Excel formula escaping', async () => {
+      const ownerBooking = await Booking.findById(approvedBookingId);
+      const otherEmployeeDetail = await request(baseUrl, `/api/bookings/${approvedBookingId}`, { token: emp2Token });
+      const otherEmployeeHistory = await request(baseUrl, `/api/bookings/${approvedBookingId}/history`, { token: emp2Token });
+      assert.strictEqual(otherEmployeeDetail.status, 403);
+      assert.strictEqual(otherEmployeeHistory.status, 403);
+      assert.strictEqual((await request(baseUrl, `/api/bookings/${approvedBookingId}`, { token: emp1Token })).status, 200);
+      assert.strictEqual((await request(baseUrl, `/api/bookings/${approvedBookingId}`, { token: mgrToken })).status, 200);
+
+      const boardRoom = await Room.findOne({ name: 'Board Room' });
+      const foreignBookingBase = {
+        roomId: boardRoom._id,
+        roomName: boardRoom.name,
+        bookingDate: getFutureDate(10),
+        userName: 'Nikhil Employee',
+        userId: emp1Id,
+        department: 'Finance',
+        priority: 'Normal',
+        startTime: '09:00',
+        endTime: '10:00',
+        startMinutes: 540,
+        endMinutes: 600,
+        meetingRoomId: `meeting-${Date.now()}`,
+      };
+      const foreignPending = await Booking.create({
+        ...foreignBookingBase,
+        approvalStatus: 'Pending',
+        status: 'Pending',
+      });
+      const foreignApproved = await Booking.create({
+        ...foreignBookingBase,
+        startTime: '10:00',
+        endTime: '11:00',
+        startMinutes: 600,
+        endMinutes: 660,
+        meetingRoomId: `meeting-${Date.now()}-approved`,
+        approvalStatus: 'Approved',
+        status: 'Approved',
+      });
+
+      const managerTeam = await request(baseUrl, '/api/bookings/team?scope=all', { token: mgrToken });
+      const managerAttendance = await request(baseUrl, '/api/bookings/attendance?scope=all', { token: mgrToken });
+      assert.strictEqual(managerTeam.status, 200);
+      assert.ok(!managerTeam.body.data.some((booking) => booking.id === foreignPending.id));
+      assert.ok(!managerAttendance.body.data.some((booking) => booking.id === foreignApproved.id));
+      assert.strictEqual((await request(baseUrl, `/api/bookings/${foreignPending.id}`, { token: mgrToken })).status, 403);
+      assert.strictEqual((await request(baseUrl, `/api/bookings/${foreignPending.id}/history`, { token: mgrToken })).status, 403);
+      assert.strictEqual((await request(baseUrl, `/api/bookings/${foreignPending.id}`, {
+        method: 'PATCH', token: mgrToken, body: JSON.stringify({ purpose: 'out of scope' }),
+      })).status, 403);
+      assert.strictEqual((await request(baseUrl, `/api/bookings/${foreignPending.id}/approve`, {
+        method: 'PATCH', token: mgrToken,
+      })).status, 403);
+
+      const ownBooking = await request(baseUrl, '/api/bookings', {
+        method: 'POST', token: emp2Token,
+        body: JSON.stringify({ roomName: 'Board Room', bookingDate: getFutureDate(12), startTime: '13:00', endTime: '14:00' }),
+      });
+      assert.strictEqual(ownBooking.status, 201);
+      await request(baseUrl, '/api/policies', {
+        method: 'PUT', token: admToken,
+        body: JSON.stringify({ requireApprovalForBookings: true }),
+      });
+      const editApproved = await request(baseUrl, `/api/bookings/${ownBooking.body.data.id}`, {
+        method: 'PATCH', token: emp2Token,
+        body: JSON.stringify({ priority: 'High' }),
+      });
+      assert.strictEqual(editApproved.status, 200);
+      assert.strictEqual(editApproved.body.data.approvalStatus, 'Pending');
+      await request(baseUrl, '/api/policies', {
+        method: 'PUT', token: admToken,
+        body: JSON.stringify({ requireApprovalForBookings: false }),
+      });
+      const rename = await request(baseUrl, '/api/auth/profile', {
+        method: 'PUT', token: emp2Token,
+        body: JSON.stringify({ name: ownerBooking.userName }),
+      });
+      assert.strictEqual(rename.status, 200);
+      assert.strictEqual((await request(baseUrl, `/api/bookings/meeting/${ownerBooking.meetingRoomId}`, { token: emp2Token })).status, 403);
+
+      const employeeExcel = await request(baseUrl, '/api/bookings/export/excel', { token: emp2Token, raw: true });
+      const employeeWorkbook = new ExcelJS.Workbook();
+      await employeeWorkbook.xlsx.load(employeeExcel.buffer);
+      const employeeSheet = employeeWorkbook.getWorksheet('Bookings Report');
+      const employeeExportIds = [];
+      employeeSheet.eachRow((row, rowNumber) => {
+        if (rowNumber > 1) employeeExportIds.push(row.getCell(1).value);
+      });
+      assert.ok(employeeExportIds.includes(ownBooking.body.data.id));
+      assert.ok(!employeeExportIds.includes(approvedBookingId));
+
+      const formulaBooking = await Booking.create({
+        ...foreignBookingBase,
+        roomName: '=HYPERLINK("https://example.com")',
+        bookingDate: getFutureDate(13),
+        userName: '+SUM(1,1)',
+        purpose: '@SUM(1,1)',
+        startTime: '11:00',
+        endTime: '12:00',
+        startMinutes: 660,
+        endMinutes: 720,
+        department: 'Engineering',
+        approvalStatus: 'Approved',
+        status: 'Approved',
+        meetingRoomId: `formula-${Date.now()}`,
+      });
+      const adminExcel = await request(baseUrl, '/api/analytics/export/excel', { token: admToken, raw: true });
+      const adminWorkbook = new ExcelJS.Workbook();
+      await adminWorkbook.xlsx.load(adminExcel.buffer);
+      const adminSheet = adminWorkbook.getWorksheet('Bookings Report');
+      const formulaRow = adminSheet.getRows(2, adminSheet.rowCount - 1)
+        .find((row) => row.getCell(1).value === formulaBooking.id);
+      assert.ok(formulaRow);
+      assert.ok(String(formulaRow.getCell(2).value).startsWith("'"));
+      assert.ok(String(formulaRow.getCell(6).value).startsWith("'"));
+      assert.ok(String(formulaRow.getCell(12).value).startsWith("'"));
+    });
+
     // 5. Rescheduling cannot create overlapping bookings + 6. Recurring conflict detection + 7. Concurrent requests
     await test('5, 6 & 7. Reschedule overlap blocked, recurring conflict blocked, simultaneous requests concurrency-safe', async () => {
       const b2 = await request(baseUrl, '/api/bookings', {
@@ -340,6 +480,11 @@ async function runPhase12Tests() {
 
     // 10. Phase 7: QR check-in cannot be repeated, Manager views attendance, Completion & Auto No-Show
     await test('10. QR code generation, single-use check-in (409 on repeat), Manager attendance, completion & auto No-Show', async () => {
+      const nearSlot = getNearMeetingSlot();
+      await Booking.updateOne({ _id: approvedBookingId }, { $set: {
+        bookingDate: nearSlot.date, startTime: nearSlot.startTime, endTime: nearSlot.endTime,
+        startMinutes: nearSlot.startMinutes, endMinutes: nearSlot.startMinutes + 60,
+      } });
       const qrRes = await request(
         baseUrl,
         `/api/bookings/${approvedBookingId}/qr`,

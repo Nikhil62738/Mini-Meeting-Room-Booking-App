@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { body } = require('express-validator');
 const User = require('../models/User');
 const { signToken } = require('../middleware/authMiddleware');
+const { sendPasswordResetEmail } = require('../utils/emailService');
 const {
   isStrongPassword,
   PASSWORD_POLICY_MESSAGE,
@@ -155,32 +156,24 @@ async function forgotPassword(req, res, next) {
     }
 
     const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(200).json({
-        success: true,
-        message:
-          'If an account exists with that email, a password reset token has been generated.',
-      });
+    let resetTokenForTests;
+    if (user) {
+      const rawToken = user.createPasswordResetToken();
+      resetTokenForTests = rawToken;
+      await user.save({ validateBeforeSave: false });
+      const frontendUrl = (process.env.FRONTEND_URL || 'https://miniroombooking.netlify.app').replace(/\/$/, '');
+      const resetUrl = `${frontendUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      await sendPasswordResetEmail(user.email, resetUrl);
     }
 
-    const rawToken = user.createPasswordResetToken();
-    await user.save({ validateBeforeSave: false });
-
-    const payload = {
+    const response = {
       success: true,
-      message:
-        'Password reset token generated. Use it within 15 minutes to reset your password.',
+      message: 'If an account exists with that email, a password reset link has been sent.',
     };
-
-    // Expose resetToken only in non-production environments when SMTP is not configured
-    if (process.env.NODE_ENV !== 'production') {
-      payload.data = {
-        resetToken: rawToken,
-        expiresInMinutes: 15,
-      };
+    if (process.env.NODE_ENV === 'test' && resetTokenForTests) {
+      response.data = { resetToken: resetTokenForTests, expiresInMinutes: 15 };
     }
-
-    return res.status(200).json(payload);
+    return res.status(200).json(response);
   } catch (err) {
     return next(err);
   }
@@ -318,6 +311,8 @@ async function changePassword(req, res, next) {
     }
 
     user.password = String(newPassword);
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpires = undefined;
     await user.save();
 
     return res.status(200).json({

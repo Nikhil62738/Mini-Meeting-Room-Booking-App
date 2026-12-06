@@ -15,8 +15,8 @@ const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 async function getTeamMembers(req, res, next) {
   try {
     const filter = { isActive: true, role: 'Employee' };
-    if (req.user.role === 'Manager' && req.query.scope !== 'all') {
-      filter.department = req.user.department;
+    if (req.user.role === 'Manager') {
+      filter.department = req.user.department || '__NO_MANAGER_DEPARTMENT__';
     }
     const members = await User.find(filter)
       .select('name email department jobTitle phone role')

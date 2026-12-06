@@ -11,9 +11,18 @@ const Booking = require('../models/Booking');
 const BookingLock = require('../models/BookingLock');
 const BookingPolicy = require('../models/BookingPolicy');
 const Notification = require('../models/Notification');
+const { getSentEmailsLog } = require('../utils/emailService');
 
 process.env.MONGODB_URI =
   process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/meeting_room_booking_test';
+
+const dateAfterDays = (days) => {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+const bookingTestDate = dateAfterDays(5);
+const approvalTestDate = dateAfterDays(6);
 
 async function request(baseUrl, path, { token, ...options } = {}) {
   const headers = {
@@ -154,12 +163,24 @@ async function runPhaseTests() {
       assert.strictEqual(forgotRes.status, 200);
       const resetToken = forgotRes.body.data.resetToken;
       assert.ok(resetToken);
+      assert.ok(getSentEmailsLog().some((email) => email.eventType === 'PASSWORD_RESET'));
+      const unknownEmailRes = await request(baseUrl, '/api/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'not-registered@roomflow.com' }),
+      });
+      assert.strictEqual(unknownEmailRes.status, 200);
+      assert.strictEqual(unknownEmailRes.body.message, forgotRes.body.message);
 
       const resetRes = await request(baseUrl, '/api/auth/reset-password', {
         method: 'POST',
         body: JSON.stringify({ token: resetToken, password: 'ResetPassword@789' }),
       });
       assert.strictEqual(resetRes.status, 200);
+      const reusedTokenRes = await request(baseUrl, '/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ token: resetToken, password: 'AnotherPassword@123' }),
+      });
+      assert.strictEqual(reusedTokenRes.status, 400);
 
       // Verify login works with reset password
       const loginAfterReset = await request(baseUrl, '/api/auth/login', {
@@ -167,6 +188,28 @@ async function runPhaseTests() {
         body: JSON.stringify({ email: 'aarav@roomflow.com', password: 'ResetPassword@789' }),
       });
       assert.strictEqual(loginAfterReset.status, 200);
+
+      const outstandingReset = await request(baseUrl, '/api/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'aarav@roomflow.com' }),
+      });
+      const changeAfterForgot = await request(baseUrl, '/api/auth/change-password', {
+        method: 'PUT',
+        token: loginAfterReset.body.data.token,
+        body: JSON.stringify({
+          currentPassword: 'ResetPassword@789',
+          newPassword: 'FinalPassword@987',
+        }),
+      });
+      assert.strictEqual(changeAfterForgot.status, 200);
+      const invalidatedReset = await request(baseUrl, '/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          token: outstandingReset.body.data.resetToken,
+          password: 'AnotherPassword@123',
+        }),
+      });
+      assert.strictEqual(invalidatedReset.status, 400);
     });
 
     // 3. RBAC enforcement (401 / 403)
@@ -254,7 +297,7 @@ async function runPhaseTests() {
         token: employeeToken,
         body: JSON.stringify({
           roomName: 'Innovation Hub',
-          bookingDate: '2026-12-06',
+          bookingDate: bookingTestDate,
           startTime: '10:00',
           endTime: '11:00',
         }),
@@ -277,7 +320,7 @@ async function runPhaseTests() {
         token: employeeToken,
         body: JSON.stringify({
           roomName: 'Innovation Hub',
-          bookingDate: '2026-12-06',
+          bookingDate: bookingTestDate,
           startTime: '09:00',
           endTime: '10:00',
           purpose: 'Sprint Review',
@@ -327,7 +370,7 @@ async function runPhaseTests() {
         token: employeeToken,
         body: JSON.stringify({
           roomName: 'Conference Room A',
-          bookingDate: '2026-12-07',
+          bookingDate: approvalTestDate,
           startTime: '14:00',
           endTime: '15:00',
         }),
@@ -357,8 +400,26 @@ async function runPhaseTests() {
         token: managerToken,
         body: JSON.stringify({ reason: 'Executive priority' }),
       });
-      assert.strictEqual(mgrReject.status, 200);
-      assert.strictEqual(mgrReject.body.data.approvalStatus, 'Rejected');
+      assert.strictEqual(mgrReject.status, 400);
+
+      const rejectReq = await request(baseUrl, '/api/bookings', {
+        method: 'POST',
+        token: employeeToken,
+        body: JSON.stringify({
+          roomName: 'Conference Room A',
+          bookingDate: approvalTestDate,
+          startTime: '15:00',
+          endTime: '16:00',
+        }),
+      });
+      assert.strictEqual(rejectReq.status, 201);
+      const mgrRejectPending = await request(baseUrl, `/api/bookings/${rejectReq.body.data.id}/reject`, {
+        method: 'PATCH',
+        token: managerToken,
+        body: JSON.stringify({ reason: 'Executive priority' }),
+      });
+      assert.strictEqual(mgrRejectPending.status, 200);
+      assert.strictEqual(mgrRejectPending.body.data.approvalStatus, 'Rejected');
 
       // Same slot can now be booked again
       const rebookRes = await request(baseUrl, '/api/bookings', {
@@ -366,9 +427,9 @@ async function runPhaseTests() {
         token: registeredUserToken,
         body: JSON.stringify({
           roomName: 'Conference Room A',
-          bookingDate: '2026-12-07',
-          startTime: '14:00',
-          endTime: '15:00',
+          bookingDate: approvalTestDate,
+          startTime: '15:00',
+          endTime: '16:00',
         }),
       });
       assert.strictEqual(rebookRes.status, 201);

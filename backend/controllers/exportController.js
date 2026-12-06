@@ -5,13 +5,17 @@ const { normalizeDate, formatTime12h } = require('../utils/timeUtils');
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+function safeSpreadsheetText(value) {
+  const text = String(value ?? '');
+  return /^[\u0000-\u0020]*[=+\-@]/.test(text) ? `'${text}` : text;
+}
+
 function buildExportFilter(req) {
   const filter = {};
   if (req.user && req.user.role === 'Employee') {
-    filter.$or = [
-      { userId: req.user._id },
-      { userName: { $regex: `^${escapeRegex(req.user.name)}$`, $options: 'i' } },
-    ];
+    filter.userId = req.user._id;
+  } else if (req.user?.role === 'Manager') {
+    filter.department = req.user.department || '__NO_MANAGER_DEPARTMENT__';
   }
 
   if (req.query.date) {
@@ -80,11 +84,11 @@ async function exportBookingsExcel(req, res, next) {
     for (const b of bookings) {
       sheet.addRow({
         id: b.id,
-        roomName: b.roomName,
+        roomName: safeSpreadsheetText(b.roomName),
         bookingDate: b.bookingDate,
         startTime: formatTime12h(b.startTime),
         endTime: formatTime12h(b.endTime),
-        userName: b.userName,
+        userName: safeSpreadsheetText(b.userName),
         department: b.department || 'General',
         priority: b.priority || 'Normal',
         bookingStatus: b.bookingStatus,
@@ -92,7 +96,7 @@ async function exportBookingsExcel(req, res, next) {
         checkedInAt: b.checkedInAt
           ? new Date(b.checkedInAt).toISOString()
           : '—',
-        purpose: b.purpose || '—',
+        purpose: safeSpreadsheetText(b.purpose || 'No purpose'),
       });
     }
 
@@ -114,7 +118,7 @@ async function exportBookingsExcel(req, res, next) {
     const roomMap = new Map();
     for (const b of bookings) {
       const current = roomMap.get(b.roomName) || {
-        roomName: b.roomName,
+        roomName: safeSpreadsheetText(b.roomName),
         count: 0,
         minutes: 0,
         checkedIn: 0,
@@ -129,7 +133,7 @@ async function exportBookingsExcel(req, res, next) {
 
     for (const item of roomMap.values()) {
       summarySheet.addRow({
-        roomName: item.roomName,
+        roomName: safeSpreadsheetText(item.roomName),
         count: item.count,
         hours: Number((item.minutes / 60).toFixed(2)),
         checkedIn: item.checkedIn,

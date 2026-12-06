@@ -54,12 +54,12 @@ async function acquireSingleLock(lockKey, lockToken, deadline) {
 }
 
 /**
- * Executes an async operation inside a per-(roomName, bookingDate) distributed
+ * Executes an async operation inside a per-(roomId, bookingDate) distributed
  * MongoDB mutex lock. Prevents race conditions when concurrent requests attempt
  * to book overlapping slots for the same room and date simultaneously.
  */
-async function withRoomDateLock(roomName, bookingDate, fn) {
-  return withMultiRoomDateLocks(roomName, [bookingDate], fn);
+async function withRoomDateLock(roomId, bookingDate, fn) {
+  return withMultiRoomDateLocks(roomId, [bookingDate], fn);
 }
 
 /**
@@ -67,9 +67,9 @@ async function withRoomDateLock(roomName, bookingDate, fn) {
  * deterministic sorted order to prevent deadlocks during recurring series creation
  * or cross-date rescheduling, then executes `fn` and releases all locks.
  */
-async function withMultiRoomDateLocks(roomName, bookingDates, fn) {
+async function withMultiRoomDateLocks(roomId, bookingDates, fn) {
   const uniqueDates = [...new Set(bookingDates)].sort();
-  const lockKeys = uniqueDates.map((d) => `${roomName}::${d}`).sort();
+  const lockKeys = uniqueDates.map((d) => `${roomId}::${d}`).sort();
   const lockToken = crypto.randomUUID();
   const deadline = Date.now() + DEFAULT_ACQUIRE_TIMEOUT_MS;
   const acquiredKeys = [];

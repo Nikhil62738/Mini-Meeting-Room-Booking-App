@@ -1,158 +1,172 @@
-# Meeting Room Booking System
+﻿# Mini Meeting Room Booking App
 
-A full-stack web application built using the MERN stack that simplifies meeting room reservations and management. Users can book meeting rooms, check availability, view existing reservations, and manage their bookings through an intuitive interface.
+A MERN application for reserving meeting rooms and coordinating in person and video meetings. It includes role based access for Employees, Managers, and Admins.
 
-## 🚀 Features
+## Features
 
-- **Room Booking:** Book meeting rooms by selecting a room, date, start time, end time, and user details.
-- **Availability Checking:** View existing bookings and check room availability.
-- **Conflict Prevention:** Automatically prevents overlapping bookings for the same room and time slot.
-- **Booking Management:** View, filter, and cancel existing reservations.
-- **Date-Based Filtering:** Find bookings by date, room, or user.
-- **Input Validation:** Validates booking details before submitting requests.
-- **RESTful API:** Backend APIs built with Node.js and Express.js.
-- **Database Integration:** Stores booking information using MongoDB.
+- Room availability calendar, booking creation, editing, cancellation, and recurring bookings.
+- Conflict prevention with room and date locks, backed by MongoDB indexes.
+- Employee booking limits and configurable approval rules for Managers and Admins.
+- Department scoped Manager views and approval actions.
+- Live booking and availability updates through Socket.IO.
+- Team meeting invitations, email and SMS reminders, and password reset email.
+- QR check in, attendance, completion, and no show tracking.
+- Booking history, Excel and PDF exports, analytics, room administration, and notifications.
+- JWT authentication, role based authorization, input validation, rate limiting, and audit history.
 
-## 🛠️ Tech Stack
+## Technology
 
-### Frontend
-- React.js
-- Vite
-- Tailwind CSS
-- Axios
+- Frontend: React, Vite, Tailwind CSS, Axios, Socket.IO Client
+- Backend: Node.js, Express, Socket.IO, Mongoose
+- Database: MongoDB
+- Messaging: Brevo email/SMS APIs or compatible SMTP settings
 
-### Backend
-- Node.js
-- Express.js
+## Repository Layout
 
-### Database
-- MongoDB
+- `frontend/` — React application
+- `backend/` — Express API, Socket.IO server, MongoDB models, and services
+- `docker-compose.yml` — local container setup
 
-## 📁 Project Structure
+## Local Development
 
-```text
-meeting-room-booking/
-│
-├── client/                 # React frontend
-│   ├── src/
-│   ├── public/
-│   └── package.json
-│
-├── server/                 # Node.js backend
-│   ├── routes/
-│   ├── models/
-│   ├── controllers/
-│   ├── config/
-│   └── package.json
-│
-└── README.md
-```
+Requirements: Node.js 18 or newer and MongoDB.
 
-*Note: Adjust the folder structure above to match your actual project.*
+1. Install dependencies in `backend/` and `frontend/` with `npm install`.
+2. Create `backend/.env` using the variables below. Set `MONGODB_URI`, a long random `JWT_SECRET`, and `CORS_ORIGIN=http://localhost:5173`.
+3. Start the API from `backend/` with `npm run dev`.
+4. Start the frontend from `frontend/` with `npm run dev`.
+5. Open the local Vite URL, normally `http://localhost:5173`.
 
-## ⚙️ Installation and Setup
+The Vite development proxy forwards `/api` and `/socket.io` to the deployed backend by default. Set the frontend environment variables if you use a different API host.
 
-### 1. Clone the Repository
+## Frontend Environment
 
-```bash
-git clone https://github.com/YOUR_USERNAME/YOUR_REPOSITORY.git
-```
-
-### 2. Navigate to the Project Directory
-
-```bash
-cd YOUR_REPOSITORY
-```
-
-### 3. Install Backend Dependencies
-
-```bash
-cd server
-npm install
-```
-
-### 4. Configure Environment Variables
-
-Create a `.env` file inside the `server` directory:
+Create `frontend/.env` for local configuration, or set the same values in the frontend hosting dashboard:
 
 ```env
-PORT=5000
-NODE_ENV=development
-MONGODB_URI=mongodb://127.0.0.1:27017/meeting_room_booking
-CORS_ORIGIN=http://localhost:5173
+VITE_API_BASE_URL=https://meeting-room-booking-ht53.onrender.com/api
+VITE_SOCKET_URL=https://meeting-room-booking-ht53.onrender.com
 ```
 
-Update the MongoDB connection string if you are using MongoDB Atlas.
+`VITE_API_BASE_URL` must include `/api`. `VITE_SOCKET_URL` is the backend origin without `/api`. Both values are embedded at build time, so rebuild and redeploy the frontend after changing them.
 
-### 5. Start the Backend
+## Live Deployment
 
-```bash
-npm run dev
+- Frontend: https://miniroombooking.netlify.app
+- Backend API: https://meeting-room-booking-ht53.onrender.com
+
+### Render backend
+
+Create a Render Web Service for this repository with `backend` as the root directory, `npm install` as the build command, and `npm start` as the start command. Configure:
+
+```env
+NODE_ENV=production
+MONGODB_URI=<MongoDB Atlas connection string>
+JWT_SECRET=<long random secret>
+CORS_ORIGIN=https://miniroombooking.netlify.app
+FRONTEND_URL=https://miniroombooking.netlify.app
 ```
 
-### 6. Install Frontend Dependencies
+Set the Brevo email/SMS credentials and sender values in Render when enabling transactional messages. Keep secrets in the host's environment settings, never in source control. The API health check is `GET /api/health`.
 
-Open another terminal:
+### Netlify frontend
 
-```bash
-cd client
-npm install
-```
+Use `frontend` as the base directory, `npm run build` as the build command, and `dist` as the publish directory. Add `VITE_API_BASE_URL` and `VITE_SOCKET_URL` from the frontend section above, then trigger a new deploy.
 
-### 7. Start the Frontend
+## API Routes
 
-```bash
-npm run dev
-```
+All API routes are under `/api`.
 
-Open the local URL displayed by Vite in your browser.
+### Health
 
-## 🔒 Booking Conflict Prevention
+| Method | Path | Access |
+|---|---|---|
+| GET | `/health` | Public |
 
-The application prevents two users from booking the same room during overlapping time slots.
+### Authentication
 
-The booking validation checks:
+| Method | Path | Access |
+|---|---|---|
+| POST | `/auth/register` | Public |
+| POST | `/auth/login` | Public |
+| POST | `/auth/logout` | Public |
+| POST | `/auth/forgot-password` | Public |
+| POST | `/auth/reset-password` | Public |
+| GET | `/auth/me` | Authenticated |
+| PUT | `/auth/profile` | Authenticated |
+| PUT | `/auth/change-password` | Authenticated |
 
-```javascript
-newStart < existingEnd && newEnd > existingStart
-```
+### Rooms
 
-If an overlapping booking exists, the API returns an HTTP `409 Conflict` response.
+| Method | Path | Access |
+|---|---|---|
+| GET | `/rooms` | Public |
+| GET | `/rooms/:id` | Public |
+| POST | `/rooms` | Admin |
+| PUT | `/rooms/:id` | Admin |
+| PATCH | `/rooms/:id/status` | Admin |
+| DELETE | `/rooms/:id` | Admin |
 
-This allows consecutive bookings when one booking ends exactly when another begins.
+### Bookings
 
-## 📌 Example
+| Method | Path | Access |
+|---|---|---|
+| GET | `/bookings` | Public; Manager results are department-scoped |
+| POST | `/bookings` | Public or authenticated |
+| GET | `/bookings/my` | Authenticated |
+| GET | `/bookings/team` | Manager or Admin; Manager results are department-scoped |
+| GET | `/bookings/history` | Authenticated |
+| GET | `/bookings/:id` | Owner, in-department Manager, or Admin |
+| PATCH, PUT | `/bookings/:id` | Owner, in-department Manager, or Admin |
+| DELETE | `/bookings/:id` | Authenticated; soft-cancels the booking |
+| GET | `/bookings/:id/history` | Owner, in-department Manager, or Admin |
+| GET | `/bookings/:id/qr` | Owner, in-department Manager, or Admin |
+| PATCH | `/bookings/:id/cancel` | Authenticated owner, in-department Manager, or Admin |
+| PATCH | `/bookings/:id/approve` | Manager or Admin; Manager is department-scoped |
+| PATCH | `/bookings/:id/reject` | Manager or Admin; Manager is department-scoped |
+| PATCH | `/bookings/:id/complete` | Owner, in-department Manager, or Admin |
+| POST | `/bookings/verify-qr` | Authenticated |
+| GET | `/bookings/meeting/:meetingRoomId` | Authorized owner, attendee, in-department Manager, or Admin |
+| GET | `/bookings/attendance` | Manager or Admin; Manager results are department-scoped |
+| GET | `/bookings/audit-overlaps` | Admin |
+| GET | `/bookings/export/excel` | Authenticated; Employee and Manager exports are scoped |
+| GET | `/bookings/export/pdf` | Authenticated; Employee and Manager exports are scoped |
 
-| Room | Date | Start Time | End Time | Result |
-|---|---|---|---|---|
-| Conference Room A | 05-12-2026 | 10:00 AM | 11:00 AM | Accepted |
-| Conference Room A | 05-12-2026 | 10:30 AM | 11:30 AM | Rejected |
-| Conference Room A | 05-12-2026 | 11:00 AM | 12:00 PM | Accepted |
+### Users
 
-## 🔮 Future Enhancements
+| Method | Path | Access |
+|---|---|---|
+| GET | `/users/team` | Manager or Admin; Manager results are department-scoped |
+| GET | `/users` | Admin |
+| POST | `/users` | Admin |
+| PATCH | `/users/:id` | Admin |
+| DELETE | `/users/:id` | Admin |
 
-Potential improvements for future versions include:
+### Notifications
 
-- User authentication and role-based access control.
-- Admin dashboard and room management.
-- Manager approval workflow.
-- Real-time room availability updates.
-- Calendar integration.
-- Email notifications and reminders.
-- QR-based meeting attendance tracking.
-- Booking analytics and reports.
+| Method | Path | Access |
+|---|---|---|
+| GET | `/notifications` | Authenticated |
+| PATCH | `/notifications/read-all` | Authenticated |
+| PATCH | `/notifications/:id/read` | Authenticated |
 
-## 🎯 Project Objective
+### Policies
 
-The objective of this project is to simplify meeting room scheduling, reduce booking conflicts, improve resource utilization, and provide an efficient digital reservation system.
+| Method | Path | Access |
+|---|---|---|
+| GET | `/policies` | Authenticated |
+| PUT | `/policies` | Admin |
 
-## 👨‍💻 Author
+### Analytics
 
-**Nikhil Chopade**
+| Method | Path | Access |
+|---|---|---|
+| GET | `/analytics` | Admin |
+| GET | `/analytics/export/excel` | Admin or Manager; Manager export is department-scoped |
+| GET | `/analytics/export/pdf` | Admin or Manager; Manager export is department-scoped |
 
-- GitHub: [Nikhil62738](https://github.com/Nikhil62738)
-- LinkedIn: [Nikhil Chopade](https://linkedin.com/in/nikhil-chopade-b9421625b/)
+Protected routes require a bearer token from login. Manager booking lists and review actions are limited to their department. Booking details and individual history are available to the owner, an in department Manager, or an Admin.
 
----
+## License
 
-If you find this project useful, consider giving the repository a ⭐.
+MIT

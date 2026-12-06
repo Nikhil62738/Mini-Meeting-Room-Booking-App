@@ -43,6 +43,21 @@ const {
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+function isManagerOutsideDepartment(user, booking) {
+  return user?.role === 'Manager' &&
+    (!user.department || user.department !== booking.department);
+}
+
+function isWithinCheckInWindow(booking) {
+  const current = getCurrentDateTimeInZone();
+  const [year, month, day] = booking.bookingDate.split('-').map(Number);
+  const [nowYear, nowMonth, nowDay] = current.date.split('-').map(Number);
+  const bookingDay = Date.UTC(year, month - 1, day) / 86400000;
+  const currentDay = Date.UTC(nowYear, nowMonth - 1, nowDay) / 86400000;
+  const minutesFromStart = (currentDay - bookingDay) * 1440 + current.minutes - booking.startMinutes;
+  return minutesFromStart >= -15 && minutesFromStart <= 15;
+}
+
 async function resolveOwnerEmail(booking, fallbackUser = null) {
   if (booking?.userId) {
     const owner = await User.findById(booking.userId).select('email').lean();
@@ -173,10 +188,14 @@ async function createBooking(req, res, next) {
       const attendeeMap = new Map();
 
       if (requestedIds.length > 0) {
-        const selectedUsers = await User.find({
+        const attendeeFilter = {
           _id: { $in: requestedIds },
           isActive: true,
-        }).select('name email phone');
+        };
+        if (req.user.role === 'Manager') {
+          attendeeFilter.department = req.user.department || '__NO_MANAGER_DEPARTMENT__';
+        }
+        const selectedUsers = await User.find(attendeeFilter).select('name email phone');
         selectedUsers.forEach((u) => {
           attendeeMap.set(u._id.toString(), {
             userId: u._id,
@@ -188,24 +207,15 @@ async function createBooking(req, res, next) {
       }
 
       if (req.body.notifyTeam === true) {
-        const deptFilter =
-          req.user.role === 'Manager' &&
-          req.user.department &&
-          req.user.department !== 'General'
-            ? { department: req.user.department }
-            : {};
+        const deptFilter = req.user.role === 'Manager'
+          ? { department: req.user.department || '__NO_MANAGER_DEPARTMENT__' }
+          : {};
         let teamEmployees = await User.find({
           role: 'Employee',
           isActive: true,
           ...deptFilter,
         }).select('name email phone');
 
-        if (teamEmployees.length === 0 && Object.keys(deptFilter).length > 0) {
-          teamEmployees = await User.find({
-            role: 'Employee',
-            isActive: true,
-          }).select('name email phone');
-        }
 
         teamEmployees.forEach((u) => {
           if (u._id.toString() !== req.user._id.toString()) {
@@ -226,12 +236,12 @@ async function createBooking(req, res, next) {
 
     // Acquire locks across every occurrence date in deterministic order
     const result = await withMultiRoomDateLocks(
-      roomName,
+      roomId.toString(),
       occurrenceDates,
       async () => {
         // Check ALL occurrences for conflicts BEFORE inserting any document
         const conflictingBookings = await Booking.find({
-          roomName,
+          roomId,
           bookingDate: { $in: occurrenceDates },
           approvalStatus: { $in: ['Approved', 'Pending'] },
           startMinutes: { $lt: endMinutes },
@@ -501,10 +511,13 @@ async function getAllBookings(req, res, next) {
       };
     }
 
+    if (req.user?.role === 'Manager') {
+      filter.department = req.user.department || '__NO_MANAGER_DEPARTMENT__';
+    }
+
     if (req.query.mine === 'true' && req.user) {
       const mineCond = [
         { userId: req.user._id },
-        { userName: { $regex: `^${escapeRegex(req.user.name)}$`, $options: 'i' } },
         { 'attendees.userId': req.user._id },
       ];
       if (filter.$or) {
@@ -549,7 +562,6 @@ async function getMyBookings(req, res, next) {
         {
           $or: [
             { userId: req.user._id },
-            { userName: { $regex: `^${escapeRegex(req.user.name)}$`, $options: 'i' } },
             { 'attendees.userId': req.user._id },
           ],
         },
@@ -578,8 +590,8 @@ async function getMyBookings(req, res, next) {
 async function getTeamBookings(req, res, next) {
   try {
     const filter = {};
-    if (req.user.role === 'Manager' && req.query.scope !== 'all') {
-      filter.department = req.user.department;
+    if (req.user.role === 'Manager') {
+      filter.department = req.user.department || '__NO_MANAGER_DEPARTMENT__';
     }
     if (
       req.query.approvalStatus &&
@@ -621,16 +633,13 @@ async function getBookingHistory(req, res, next) {
   try {
     const filter = {};
     if (req.user.role === 'Employee') {
-      filter.$or = [
-        { actorId: req.user._id },
-        { bookingOwnerId: req.user._id },
-        {
-          bookingOwnerName: {
-            $regex: `^${escapeRegex(req.user.name)}$`,
-            $options: 'i',
-          },
-        },
-      ];
+      filter.bookingOwnerId = req.user._id;
+    } else if (req.user.role === 'Manager') {
+      filter.bookingId = {
+        $in: req.user.department
+          ? await Booking.distinct('_id', { department: req.user.department })
+          : [],
+      };
     }
 
     if (req.query.room && String(req.query.room).trim()) {
@@ -685,6 +694,17 @@ async function getSingleBookingHistory(req, res, next) {
       });
     }
 
+    const booking = await Booking.findById(id);
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking not found.' });
+    }
+    const isOwner = booking.userId?.toString() === req.user._id.toString();
+    const isPrivileged = ['Admin', 'Manager'].includes(req.user.role) &&
+      !isManagerOutsideDepartment(req.user, booking);
+    if (!isOwner && !isPrivileged) {
+      return res.status(403).json({ success: false, message: 'You are not authorized to view this booking history.' });
+    }
+
     const entries = await BookingHistory.find({ bookingId: id }).sort({
       createdAt: -1,
     });
@@ -718,6 +738,19 @@ async function getBookingById(req, res, next) {
       return res.status(404).json({
         success: false,
         message: 'Booking not found.',
+      });
+    }
+
+    const isOwner = Boolean(
+      booking.userId && req.user?._id &&
+      booking.userId.toString() === req.user._id.toString()
+    );
+    const isPrivileged = ['Admin', 'Manager'].includes(req.user?.role) &&
+      !isManagerOutsideDepartment(req.user, booking);
+    if (!isOwner && !isPrivileged) {
+      return res.status(req.user ? 403 : 401).json({
+        success: false,
+        message: 'You are not authorized to view this booking.',
       });
     }
 
@@ -761,7 +794,15 @@ async function updateBooking(req, res, next) {
 
     const isOwner =
       existing.userId && existing.userId.toString() === req.user._id.toString();
-    const isPrivileged = ['Manager', 'Admin'].includes(req.user.role);
+    const isPrivileged = req.user.role === 'Admin' ||
+      (req.user.role === 'Manager' && !isManagerOutsideDepartment(req.user, existing));
+
+    if (isManagerOutsideDepartment(req.user, existing)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Managers can only edit bookings in their department.',
+      });
+    }
 
     if (!isOwner && !isPrivileged) {
       return res.status(403).json({
@@ -777,6 +818,7 @@ async function updateBooking(req, res, next) {
       endTime: existing.endTime,
       priority: existing.priority,
       purpose: existing.purpose,
+      approvalStatus: existing.approvalStatus,
     };
 
     const mergedPayload = {
@@ -814,12 +856,13 @@ async function updateBooking(req, res, next) {
       userName,
       purpose,
       priority,
+      approvalStatus: validatedApprovalStatus,
     } = validation.data;
 
-    const result = await withRoomDateLock(roomName, bookingDate, async () => {
+    const result = await withRoomDateLock(roomId.toString(), bookingDate, async () => {
       const conflictingBooking = await Booking.findOne({
         _id: { $ne: existing._id },
-        roomName,
+        roomId,
         bookingDate,
         approvalStatus: { $in: ['Approved', 'Pending'] },
         startMinutes: { $lt: endMinutes },
@@ -840,6 +883,20 @@ async function updateBooking(req, res, next) {
       existing.userName = userName;
       existing.purpose = purpose;
       existing.priority = priority;
+      const needsApprovalRecheck =
+        req.user.role === 'Employee' &&
+        existing.approvalStatus === 'Approved' &&
+        (previousSnapshot.bookingDate !== bookingDate ||
+          previousSnapshot.startTime !== startTime ||
+          previousSnapshot.endTime !== endTime ||
+          previousSnapshot.roomName !== roomName ||
+          previousSnapshot.priority !== priority);
+      if (needsApprovalRecheck) {
+        existing.approvalStatus = validatedApprovalStatus;
+        existing.status = validatedApprovalStatus;
+        existing.reviewedBy = null;
+        existing.reviewedByName = '';
+      }
       if (
         previousSnapshot.bookingDate !== bookingDate ||
         previousSnapshot.startTime !== startTime ||
@@ -955,13 +1012,20 @@ async function approveBooking(req, res, next) {
       });
     }
 
+    if (booking.approvalStatus !== 'Pending') {
+      return res.status(400).json({ success: false, message: 'Only Pending bookings can be approved.' });
+    }
+    if (isManagerOutsideDepartment(req.user, booking)) {
+      return res.status(403).json({ success: false, message: 'Managers can only approve bookings in their department.' });
+    }
+
     const result = await withRoomDateLock(
-      booking.roomName,
+      (booking.roomId || booking.roomName).toString(),
       booking.bookingDate,
       async () => {
         const conflict = await Booking.findOne({
           _id: { $ne: booking._id },
-          roomName: booking.roomName,
+          roomId: booking.roomId,
           bookingDate: booking.bookingDate,
           approvalStatus: { $in: ['Approved', 'Pending'] },
           startMinutes: { $lt: booking.endMinutes },
@@ -1048,6 +1112,13 @@ async function rejectBooking(req, res, next) {
       });
     }
 
+    if (booking.approvalStatus !== 'Pending') {
+      return res.status(400).json({ success: false, message: 'Only Pending bookings can be rejected.' });
+    }
+    if (isManagerOutsideDepartment(req.user, booking)) {
+      return res.status(403).json({ success: false, message: 'Managers can only reject bookings in their department.' });
+    }
+
     const reason = req.body.reason
       ? String(req.body.reason).trim()
       : 'Declined by manager';
@@ -1099,13 +1170,12 @@ async function rejectBooking(req, res, next) {
  * Shared cancellation ownership check & soft-cancel helper.
  */
 function checkCancellationPermission(existing, user) {
-  if (!user || user.role !== 'Employee') return true;
+  if (!user) return false;
+  if (user.role === 'Admin') return true;
+  if (user.role === 'Manager') return !isManagerOutsideDepartment(user, existing);
   const isOwner =
     existing.userId && existing.userId.toString() === user._id.toString();
-  const matchesName =
-    !existing.userId &&
-    existing.userName.toLowerCase() === user.name.toLowerCase();
-  return isOwner || matchesName;
+  return Boolean(isOwner);
 }
 
 /**
@@ -1199,7 +1269,7 @@ async function cancelBookingWithReason(req, res, next) {
  * DELETE /api/bookings/:id
  * Backward-compatible cancellation:
  * - If ?soft=true or req.body.reason is supplied -> marks status Cancelled with reason.
- * - Otherwise deletes from MongoDB (preserving existing DELETE contract) and logs history.
+ * - Otherwise marks the booking Cancelled and logs history.
  */
 async function cancelBooking(req, res, next) {
   if (req.query.soft === 'true' || (req.body && req.body.reason)) {
@@ -1231,8 +1301,15 @@ async function cancelBooking(req, res, next) {
       });
     }
 
-    const deletedBooking = await Booking.findByIdAndDelete(id);
-    const deletedJson = deletedBooking.toJSON();
+    existing.approvalStatus = 'Cancelled';
+    existing.status = 'Cancelled';
+    existing.cancellationReason = 'Cancelled via API';
+    existing.cancelledBy = req.user._id;
+    existing.cancelledByName = req.user.name;
+    existing.cancelledAt = new Date();
+    await existing.save();
+    const deletedBooking = existing;
+    const deletedJson = existing.toJSON();
 
     await recordBookingHistory({
       booking: deletedBooking,
@@ -1293,7 +1370,8 @@ async function getBookingQrToken(req, res, next) {
 
     const isOwner =
       booking.userId && booking.userId.toString() === req.user._id.toString();
-    const isPrivileged = ['Manager', 'Admin'].includes(req.user.role);
+    const isPrivileged = req.user.role === 'Admin' ||
+      (req.user.role === 'Manager' && !isManagerOutsideDepartment(req.user, booking));
     if (!isOwner && !isPrivileged) {
       return res.status(403).json({
         success: false,
@@ -1384,6 +1462,13 @@ async function verifyBookingQr(req, res, next) {
       return res.status(409).json({
         success: false,
         message: 'QR token is outdated because the booking was rescheduled. Generate a fresh QR token.',
+      });
+    }
+
+    if (!isWithinCheckInWindow(booking)) {
+      return res.status(400).json({
+        success: false,
+        message: 'QR check-in is available only from 15 minutes before until 15 minutes after the meeting start time.',
       });
     }
 
@@ -1488,7 +1573,8 @@ async function completeBooking(req, res, next) {
 
     const isOwner =
       booking.userId && booking.userId.toString() === req.user._id.toString();
-    const isPrivileged = ['Manager', 'Admin'].includes(req.user.role);
+    const isPrivileged = req.user.role === 'Admin' ||
+      (req.user.role === 'Manager' && !isManagerOutsideDepartment(req.user, booking));
     if (!isOwner && !isPrivileged) {
       return res.status(403).json({
         success: false,
@@ -1554,8 +1640,8 @@ async function getAttendanceReport(req, res, next) {
   try {
     const filter = { approvalStatus: 'Approved' };
 
-    if (req.user.role === 'Manager' && req.query.scope !== 'all') {
-      filter.department = req.user.department;
+    if (req.user.role === 'Manager') {
+      filter.department = req.user.department || '__NO_MANAGER_DEPARTMENT__';
     }
 
     if (req.query.date) {
@@ -1711,15 +1797,14 @@ async function getVideoMeetingRoom(req, res, next) {
       });
     }
 
-    const isOwner =
-      (booking.userId && booking.userId.toString() === req.user._id.toString()) ||
-      booking.userName.toLowerCase() === req.user.name.toLowerCase();
+    const isOwner = booking.userId?.toString() === req.user._id.toString();
     const isAttendee =
       Array.isArray(booking.attendees) &&
       booking.attendees.some(
         (a) => a.userId && a.userId.toString() === req.user._id.toString()
       );
-    const isPrivileged = ['Manager', 'Admin'].includes(req.user.role);
+    const isPrivileged = req.user.role === 'Admin' ||
+      (req.user.role === 'Manager' && !isManagerOutsideDepartment(req.user, booking));
 
     if (!isOwner && !isAttendee && !isPrivileged) {
       return res.status(403).json({

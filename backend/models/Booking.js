@@ -264,18 +264,21 @@ const bookingSchema = new mongoose.Schema(
   }
 );
 
-bookingSchema.index({ roomName: 1, bookingDate: 1, startMinutes: 1, endMinutes: 1 });
+bookingSchema.index({ roomId: 1, bookingDate: 1, startMinutes: 1, endMinutes: 1 });
 bookingSchema.index({ bookingDate: 1, startMinutes: 1 });
 bookingSchema.index({ userId: 1, bookingDate: 1 });
 bookingSchema.index({ bookingDate: 1, approvalStatus: 1, reminder30Sent: 1, reminder15Sent: 1 });
 
 // Partial unique index only over active (Approved/Pending) bookings so Rejected/Cancelled slots can be rebooked
 bookingSchema.index(
-  { roomName: 1, bookingDate: 1, startMinutes: 1, endMinutes: 1 },
+  { roomId: 1, bookingDate: 1, startMinutes: 1, endMinutes: 1 },
   {
     unique: true,
     name: 'unique_active_room_date_slot',
-    partialFilterExpression: { approvalStatus: { $in: ['Approved', 'Pending'] } },
+    partialFilterExpression: {
+      approvalStatus: { $in: ['Approved', 'Pending'] },
+      roomId: { $type: 'objectId' },
+    },
   }
 );
 
