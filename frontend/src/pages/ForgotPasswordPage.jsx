@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { KeyRound, Loader2, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { KeyRound, Loader2, CheckCircle2 } from 'lucide-react';
 import { authService } from '../services/authService';
 import { extractApiError } from '../services/api';
 import { useToast } from '../components/ToastProvider';
 
 export default function ForgotPasswordPage() {
   const toast = useToast();
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
@@ -27,6 +28,7 @@ export default function ForgotPasswordPage() {
       const res = await authService.forgotPassword(email.trim());
       setResult(res);
       toast.success('If an account exists, a reset code has been sent.');
+      navigate(`/reset-password?email=${encodeURIComponent(email.trim())}`);
     } catch (err) {
       const parsed = extractApiError(err);
       setError(parsed.message);
