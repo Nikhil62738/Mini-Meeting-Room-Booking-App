@@ -3,6 +3,7 @@ const { body } = require('express-validator');
 const User = require('../models/User');
 const { signToken } = require('../middleware/authMiddleware');
 const { sendPasswordResetEmail } = require('../utils/emailService');
+const { dispatchMessage } = require('../utils/messageDispatcher');
 const {
   isStrongPassword,
   PASSWORD_POLICY_MESSAGE,
@@ -159,7 +160,9 @@ async function forgotPassword(req, res, next) {
     if (user) {
       const otp = user.createPasswordResetOtp();
       await user.save({ validateBeforeSave: false });
-      await sendPasswordResetEmail(user.email, otp);
+      await dispatchMessage('Password reset email', () =>
+        sendPasswordResetEmail(user.email, otp)
+      );
     }
 
     return res.status(200).json({

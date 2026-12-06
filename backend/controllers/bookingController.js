@@ -35,6 +35,7 @@ const {
   sendTeamMeetingInviteEmail,
 } = require('../utils/emailService');
 const { sendMeetingInviteSms } = require('../utils/smsService');
+const { dispatchMessage } = require('../utils/messageDispatcher');
 const {
   signBookingQrToken,
   generateBookingQrDataUrl,
@@ -398,10 +399,12 @@ async function createBooking(req, res, next) {
         });
       }
 
-      await sendBookingConfirmationEmail(
-        req.user.email,
-        primaryBooking,
-        seriesJson.length
+      await dispatchMessage('Booking confirmation email', () =>
+        sendBookingConfirmationEmail(
+          req.user.email,
+          primaryBooking,
+          seriesJson.length
+        )
       );
 
       // Dispatch team invitations (In-app + Brevo Email + Brevo SMS) to Employees scheduled by Manager/Admin
@@ -425,14 +428,18 @@ async function createBooking(req, res, next) {
               bookingId: primaryBooking._id,
             });
             if (att.email) {
-              await sendTeamMeetingInviteEmail(
-                att.email,
-                primaryBooking,
-                req.user.name
+              await dispatchMessage('Meeting invitation email', () =>
+                sendTeamMeetingInviteEmail(
+                  att.email,
+                  primaryBooking,
+                  req.user.name
+                )
               );
             }
             if (att.phone) {
-              await sendMeetingInviteSms(att.phone, primaryBooking, req.user.name);
+              await dispatchMessage('Meeting invitation SMS', () =>
+                sendMeetingInviteSms(att.phone, primaryBooking, req.user.name)
+              );
             }
           })
         );
@@ -978,7 +985,9 @@ async function updateBooking(req, res, next) {
 
     const ownerEmail = await resolveOwnerEmail(existing, req.user);
     if (ownerEmail) {
-      await sendBookingRescheduledEmail(ownerEmail, result.booking);
+      await dispatchMessage('Booking rescheduled email', () =>
+        sendBookingRescheduledEmail(ownerEmail, result.booking)
+      );
     }
 
     return res.status(200).json({
@@ -1078,7 +1087,9 @@ async function approveBooking(req, res, next) {
 
     const ownerEmail = await resolveOwnerEmail(booking);
     if (ownerEmail) {
-      await sendBookingApprovedEmail(ownerEmail, result.booking, req.user.name);
+      await dispatchMessage('Booking approved email', () =>
+        sendBookingApprovedEmail(ownerEmail, result.booking, req.user.name)
+      );
     }
 
     return res.status(200).json({
@@ -1153,7 +1164,9 @@ async function rejectBooking(req, res, next) {
 
     const ownerEmail = await resolveOwnerEmail(booking);
     if (ownerEmail) {
-      await sendBookingRejectedEmail(ownerEmail, bookingJson, req.user.name, reason);
+      await dispatchMessage('Booking rejected email', () =>
+        sendBookingRejectedEmail(ownerEmail, bookingJson, req.user.name, reason)
+      );
     }
 
     return res.status(200).json({
@@ -1252,7 +1265,9 @@ async function cancelBookingWithReason(req, res, next) {
 
     const ownerEmail = await resolveOwnerEmail(existing, req.user);
     if (ownerEmail) {
-      await sendBookingCancelledEmail(ownerEmail, bookingJson, reason);
+      await dispatchMessage('Booking cancelled email', () =>
+        sendBookingCancelledEmail(ownerEmail, bookingJson, reason)
+      );
     }
 
     return res.status(200).json({
@@ -1333,7 +1348,9 @@ async function cancelBooking(req, res, next) {
 
     const ownerEmail = await resolveOwnerEmail(deletedBooking, req.user);
     if (ownerEmail) {
-      await sendBookingCancelledEmail(ownerEmail, deletedJson, 'Cancelled via API');
+      await dispatchMessage('Booking cancelled email', () =>
+        sendBookingCancelledEmail(ownerEmail, deletedJson, 'Cancelled via API')
+      );
     }
 
     return res.status(200).json({

@@ -5,6 +5,7 @@ const User = require('../models/User');
 const { getCurrentDateTimeInZone, formatTime12h } = require('./timeUtils');
 const { sendBookingReminderEmail } = require('./emailService');
 const { sendReminderSms } = require('./smsService');
+const { dispatchMessage } = require('./messageDispatcher');
 const { createNotification } = require('./notificationHelper');
 
 let reminderTask = null;
@@ -140,10 +141,14 @@ async function dispatchReminder(bookingDoc, minutesBefore) {
   }
 
   if (recipientEmail) {
-    await sendBookingReminderEmail(recipientEmail, booking, minutesBefore);
+    await dispatchMessage('Booking reminder email', () =>
+      sendBookingReminderEmail(recipientEmail, booking, minutesBefore)
+    );
   }
   if (recipientPhone) {
-    await sendReminderSms(recipientPhone, booking, minutesBefore);
+    await dispatchMessage('Booking reminder SMS', () =>
+      sendReminderSms(recipientPhone, booking, minutesBefore)
+    );
   }
 
   // Also remind invited team attendees
@@ -161,10 +166,14 @@ async function dispatchReminder(bookingDoc, minutesBefore) {
         });
       }
       if (att.email && att.email !== recipientEmail) {
-        await sendBookingReminderEmail(att.email, booking, minutesBefore);
+        await dispatchMessage('Attendee reminder email', () =>
+          sendBookingReminderEmail(att.email, booking, minutesBefore)
+        );
       }
       if (att.phone && att.phone !== recipientPhone) {
-        await sendReminderSms(att.phone, booking, minutesBefore);
+        await dispatchMessage('Attendee reminder SMS', () =>
+          sendReminderSms(att.phone, booking, minutesBefore)
+        );
       }
     }
   }

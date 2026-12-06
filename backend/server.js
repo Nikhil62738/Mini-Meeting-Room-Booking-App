@@ -34,6 +34,7 @@ const {
 } = require('./utils/reminderScheduler');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Configure CORS for single or comma-separated allowed origins
 const allowedOrigins = (
