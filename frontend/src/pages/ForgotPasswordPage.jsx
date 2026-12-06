@@ -57,17 +57,17 @@ export default function ForgotPasswordPage() {
         )}
 
         {result && (
-          <div className="mt-4 space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
+          <div className="mt-4 space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
             <div className="flex items-center gap-2 font-semibold">
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
               <span>{result.message}</span>
             </div>
             <Link
               to={`/reset-password?email=${encodeURIComponent(email.trim())}`}
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700"
             >
               Enter verification code
-              <ArrowRight className="h-3.5 w-3.5" />
+              <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
         )}
