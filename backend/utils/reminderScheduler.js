@@ -7,6 +7,7 @@ const { sendBookingReminderEmail } = require('./emailService');
 const { sendReminderSms } = require('./smsService');
 const { dispatchMessage } = require('./messageDispatcher');
 const { createNotification } = require('./notificationHelper');
+const { signBookingQrToken, generateBookingQrDataUrl } = require('./qrToken');
 
 let reminderTask = null;
 
@@ -166,8 +167,13 @@ async function dispatchReminder(bookingDoc, minutesBefore) {
         });
       }
       if (att.email && att.email !== recipientEmail) {
+        const attendeeToken = signBookingQrToken({
+          ...bookingDoc.toObject(),
+          attendeeId: att.userId,
+        });
+        const attendeeQr = await generateBookingQrDataUrl(attendeeToken);
         await dispatchMessage('Attendee reminder email', () =>
-          sendBookingReminderEmail(att.email, booking, minutesBefore)
+          sendBookingReminderEmail(att.email, booking, minutesBefore, attendeeQr, attendeeToken)
         );
       }
       if (att.phone && att.phone !== recipientPhone) {

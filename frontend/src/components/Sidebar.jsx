@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   CalendarPlus,
   CalendarCheck,
+  MailOpen,
   CalendarRange,
   QrCode,
   Bell,
@@ -30,6 +31,7 @@ export default function Sidebar({ isOpen, onClose }) {
     { to: '/meeting', label: 'Video Meetings', icon: Video },
     { to: '/check-in', label: 'QR Check-In', icon: QrCode },
     { to: '/my-bookings', label: 'My Bookings', icon: CalendarCheck },
+    ...(!isAdmin ? [{ to: '/my-invitations', label: 'My Invitations', icon: MailOpen }] : []),
     ...(isAdmin ? [{ to: '/history', label: 'Booking History', icon: History }] : []),
     { to: '/notifications', label: 'Notifications', icon: Bell },
   ];

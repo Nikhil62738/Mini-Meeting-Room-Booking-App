@@ -70,6 +70,11 @@ export const bookingService = {
     return response.data;
   },
 
+  async getMyInvitations() {
+    const response = await api.get('/bookings/invitations');
+    return response.data;
+  },
+
   async getTeamBookings(filters = {}) {
     const response = await api.get('/bookings/team', { params: filters });
     return response.data;

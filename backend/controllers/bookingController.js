@@ -207,6 +207,15 @@ async function createBooking(req, res, next) {
         });
       }
 
+      if (req.user.role === 'Admin') {
+        attendeeMap.set(req.user._id.toString(), {
+          userId: req.user._id,
+          name: req.user.name,
+          email: req.user.email,
+          phone: req.user.phone || '',
+        });
+      }
+
       if (req.body.notifyTeam === true) {
         const deptFilter = req.user.role === 'Manager'
           ? { department: req.user.department || '__NO_MANAGER_DEPARTMENT__' }
@@ -599,6 +608,31 @@ async function getMyBookings(req, res, next) {
       limit,
       totalPages,
       data: bookings.map((b) => b.toJSON()),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/** GET /api/bookings/invitations (Authenticated): meetings where current user is invited. */
+async function getMyInvitations(req, res, next) {
+  try {
+    const attendeeMatch = { 'attendees.userId': req.user._id };
+    const { docs, total, page, limit, totalPages } = await executePaginatedQuery(
+      Booking,
+      attendeeMatch,
+      { bookingDate: 1, startMinutes: 1 },
+      req.query
+    );
+    return res.status(200).json({
+      success: true,
+      message: 'Invitations fetched successfully',
+      count: docs.length,
+      total,
+      page,
+      limit,
+      totalPages,
+      data: docs.map((booking) => booking.toJSON()),
     });
   } catch (err) {
     return next(err);
@@ -1875,6 +1909,7 @@ module.exports = {
   createBooking,
   getAllBookings,
   getMyBookings,
+  getMyInvitations,
   getTeamBookings,
   getBookingHistory,
   getSingleBookingHistory,

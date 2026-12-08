@@ -3,6 +3,7 @@ const {
   createBooking,
   getAllBookings,
   getMyBookings,
+  getMyInvitations,
   getTeamBookings,
   getBookingHistory,
   getSingleBookingHistory,
@@ -35,6 +36,7 @@ const {
 const router = express.Router();
 
 router.get('/my', authenticate, getMyBookings);
+router.get('/invitations', authenticate, getMyInvitations);
 router.get('/team', authenticate, authorize('Admin'), getTeamBookings);
 router.get('/attendance', authenticate, authorize('Admin'), getAttendanceReport);
 router.get('/audit-overlaps', authenticate, authorize('Admin'), auditScheduleOverlaps);

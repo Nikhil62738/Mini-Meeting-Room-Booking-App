@@ -14,6 +14,7 @@ import NotificationsPage from './pages/NotificationsPage';
 import BookingHistoryPage from './pages/BookingHistoryPage';
 import RoomsCatalogPage from './pages/RoomsCatalogPage';
 import MyBookingsPage from './pages/MyBookingsPage';
+import MyInvitationsPage from './pages/MyInvitationsPage';
 import ApprovalsPage from './pages/ApprovalsPage';
 import AdminRoomsPage from './pages/AdminRoomsPage';
 import AdminUsersPage from './pages/AdminUsersPage';
@@ -98,6 +99,14 @@ export default function App() {
               element={
                 <ProtectedLayout>
                   <MyBookingsPage />
+                </ProtectedLayout>
+              }
+            />
+            <Route
+              path="/my-invitations"
+              element={
+                <ProtectedLayout>
+                  <MyInvitationsPage />
                 </ProtectedLayout>
               }
             />

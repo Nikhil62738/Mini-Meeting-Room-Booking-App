@@ -44,6 +44,10 @@ const pageMeta = {
     title: 'My Bookings',
     subtitle: 'Manage, reschedule, or cancel your personal room reservations.',
   },
+  '/my-invitations': {
+    title: 'My Invitations',
+    subtitle: 'Meetings you have been invited to attend.',
+  },
   '/bookings': {
     title: 'All Bookings',
     subtitle: 'Search, filter, sort, and manage confirmed room reservations.',

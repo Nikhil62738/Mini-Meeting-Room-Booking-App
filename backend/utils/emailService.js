@@ -258,16 +258,16 @@ async function sendBookingRescheduledEmail(recipientEmail, booking) {
   });
 }
 
-async function sendBookingReminderEmail(recipientEmail, booking, minutesBefore) {
+async function sendBookingReminderEmail(recipientEmail, booking, minutesBefore, qrImageDataUrl = '', qrToken = '') {
   return sendEmail({
     to: recipientEmail,
     subject: `Reminder: Meeting in ${minutesBefore} minutes — ${booking.roomName}`,
     text: `Upcoming meeting in ${minutesBefore} minutes at ${booking.roomName} (${formatTime12h(
       booking.startTime
-    )} - ${formatTime12h(booking.endTime)}).`,
+    )} - ${formatTime12h(booking.endTime)}).${qrToken ? `\nYour personal QR check-in token:\n${qrToken}` : ''}`,
     html: buildBookingDetailsHtml(
       booking,
-      `<p style="font-size:14px;color:#4f46e5;"><strong>Starts in ${minutesBefore} minutes.</strong> Please check in at the room on time using your QR pass.</p>`
+      `<p style="font-size:14px;color:#4f46e5;"><strong>Starts in ${minutesBefore} minutes.</strong> Please check in at the room on time using your QR pass.</p>${qrToken ? '<p style="font-size:14px;">Your personal QR check-in token:</p><p style="padding:12px;background:#f1f5f9;word-break:break-all;font-family:monospace;">' + qrToken + '</p>' : ''}${qrImageDataUrl ? '<img alt="Personal meeting QR check-in pass" width="240" height="240" src="' + qrImageDataUrl + '" />' : ''}`
     ),
     eventType: `REMINDER_${minutesBefore}M`,
   });
