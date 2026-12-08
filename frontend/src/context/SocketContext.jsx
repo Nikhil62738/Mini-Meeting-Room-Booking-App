@@ -26,7 +26,7 @@ function getSocketBaseUrl() {
 }
 
 export function SocketProvider({ children }) {
-  const { user, isAuthenticated } = useAuth();
+  const { isAuthenticated } = useAuth();
   const [socket, setSocket] = useState(null);
   const [connected, setConnected] = useState(false);
   const activeChannelRef = useRef({ roomName: null, date: null });
@@ -51,7 +51,13 @@ export function SocketProvider({ children }) {
     setSocket(socketInstance);
     // StrictMode runs an extra setup/cleanup cycle in development. Deferring
     // connect lets that discarded instance clean up before opening a socket.
-    const connectTimer = window.setTimeout(() => socketInstance.connect(), 0);
+    const connectTimer = window.setTimeout(() => {
+      const token = localStorage.getItem('roomflow_token');
+      if (token) {
+        socketInstance.auth = { token };
+        socketInstance.connect();
+      }
+    }, 0);
 
     return () => {
       window.clearTimeout(connectTimer);
@@ -60,10 +66,10 @@ export function SocketProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (socket && isAuthenticated && user?.id) {
-      socket.emit('join:user', user.id);
-    }
-  }, [socket, isAuthenticated, user?.id]);
+    if (!socket || !isAuthenticated) return;
+    socket.auth = { token: localStorage.getItem('roomflow_token') };
+    if (!socket.connected) socket.connect();
+  }, [socket, isAuthenticated]);
 
   const joinRoomChannel = useCallback(
     (roomName, date) => {

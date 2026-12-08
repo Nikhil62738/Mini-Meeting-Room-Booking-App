@@ -116,7 +116,6 @@ async function getRooms(req, res, next) {
         endTime: booking.endTime,
         startMinutes: booking.startMinutes,
         endMinutes: booking.endMinutes,
-        userName: booking.userName,
         approvalStatus: booking.approvalStatus || 'Approved',
       });
     }

@@ -290,11 +290,6 @@ export default function VideoMeetingPage() {
     setInCall(true);
     socket.emit('webrtc:join', {
       meetingId: meetingRoomId,
-      user: {
-        id: user?.id,
-        name: user?.name || 'Participant',
-        role: user?.role || 'Employee',
-      },
     });
   };
 

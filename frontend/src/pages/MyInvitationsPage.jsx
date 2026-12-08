@@ -17,12 +17,13 @@ export default function MyInvitationsPage() {
   const [invitations, setInvitations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [qrBooking, setQrBooking] = useState(null);
+  const [respondingId, setRespondingId] = useState(null);
 
   const fetchInvitations = useCallback(async () => {
     setLoading(true);
     try {
       const result = await bookingService.getMyInvitations();
-      setInvitations(result.data || []);
+      setInvitations((result.data || []).map((booking) => ({ ...booking, currentUserId: result.currentUserId })));
     } catch (err) {
       toast.error(extractApiError(err).message);
     } finally {
@@ -71,11 +72,26 @@ export default function MyInvitationsPage() {
                 <p>{formatReadableDate(booking.bookingDate)}</p>
                 <p>{formatTime12h(booking.startTime)} – {formatTime12h(booking.endTime)}</p>
                 <p>Organized by {booking.userName}</p>
+                <p>Attendance: {booking.attendees?.find((a) => a.userId === booking.currentUserId)?.attendanceStatus || 'Invited'}</p>
               </div>
+              {booking.approvalStatus === 'Approved' && ['Invited', 'Accepted', 'Declined'].includes(booking.attendees?.find((a) => a.userId === booking.currentUserId)?.attendanceStatus || 'Invited') && (
+                <div className="mt-3 flex gap-2">
+                  {['Accepted', 'Declined'].map((status) => (
+                    <button key={status} type="button" disabled={respondingId === booking.id} onClick={async () => {
+                      setRespondingId(booking.id);
+                      try { await bookingService.respondToInvitation(booking.id, status); await fetchInvitations(); }
+                      catch (err) { toast.error(extractApiError(err).message); }
+                      finally { setRespondingId(null); }
+                    }} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${status === 'Accepted' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                      {status}
+                    </button>
+                  ))}
+                </div>
+              )}
               {booking.approvalStatus === 'Approved' && (
                 <div className="mt-4 flex flex-wrap gap-2">
                   {booking.meetingRoomId && <button type="button" onClick={() => navigate(`/meeting/${booking.meetingRoomId}`)} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-600 hover:text-white"><Video className="h-3.5 w-3.5" /> Join Meeting</button>}
-                  <button type="button" onClick={() => setQrBooking(booking)} className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-600 hover:text-white"><QrCode className="h-3.5 w-3.5" /> QR Pass</button>
+                  <button type="button" onClick={() => setQrBooking({ ...booking, isInvitee: true })} className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-700 hover:bg-indigo-600 hover:text-white"><QrCode className="h-3.5 w-3.5" /> QR Pass</button>
                 </div>
               )}
             </article>

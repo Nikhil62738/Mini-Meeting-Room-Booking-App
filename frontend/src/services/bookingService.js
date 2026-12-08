@@ -51,6 +51,7 @@ export const bookingService = {
 
   async getBookings(filters = {}) {
     const params = {};
+    if (filters.availability) params.availability = 'true';
     if (filters.date) params.date = filters.date;
     if (filters.room) params.room = filters.room;
     if (filters.user && filters.user.trim()) params.user = filters.user.trim();
@@ -72,6 +73,11 @@ export const bookingService = {
 
   async getMyInvitations() {
     const response = await api.get('/bookings/invitations');
+    return response.data;
+  },
+
+  async respondToInvitation(id, status) {
+    const response = await api.patch(`/bookings/invitations/${id}`, { status });
     return response.data;
   },
 

@@ -486,18 +486,8 @@ async function createBooking(req, res, next) {
  */
 async function getAllBookings(req, res, next) {
   try {
-    // Employees only see meetings they booked. Managers can review their
-    // department; the Admin role is the only role with global visibility.
-    const filter = req.user.role === 'Employee'
-      ? { userId: req.user._id }
-      : req.user.role === 'Manager'
-      ? { department: req.user.department || '__NO_MANAGER_DEPARTMENT__' }
-      : {};
-
-    // Room booking forms need occupied time ranges for conflict prevention.
-    // Return only the minimum public availability fields in this mode.
     if (req.query.availability === 'true') {
-      const availabilityFilter = {};
+      const availabilityFilter = { approvalStatus: { $in: ['Approved', 'Pending'] } };
       if (req.query.date) {
         const date = normalizeDate(String(req.query.date));
         if (!date) return res.status(400).json({ success: false, message: 'Invalid date filter. Use YYYY-MM-DD format.' });
@@ -506,12 +496,15 @@ async function getAllBookings(req, res, next) {
       if (req.query.room && String(req.query.room).trim()) {
         availabilityFilter.roomName = { $regex: `^${escapeRegex(String(req.query.room).trim())}$`, $options: 'i' };
       }
-      availabilityFilter.approvalStatus = { $in: ['Approved', 'Pending'] };
       const slots = await Booking.find(availabilityFilter)
         .select('roomName bookingDate startTime endTime startMinutes endMinutes approvalStatus')
         .sort({ bookingDate: 1, startMinutes: 1 }).lean();
       return res.status(200).json({ success: true, count: slots.length, data: slots });
     }
+    if (req.user.role !== 'Admin') {
+      return res.status(403).json({ success: false, message: 'Only administrators can list organization bookings.' });
+    }
+    const filter = {};
 
     if (req.query.date) {
       const normalizedDate = normalizeDate(String(req.query.date));
@@ -632,6 +625,7 @@ async function getMyInvitations(req, res, next) {
       page,
       limit,
       totalPages,
+      currentUserId: req.user._id.toString(),
       data: docs.map((booking) => booking.toJSON()),
     });
   } catch (err) {
@@ -639,12 +633,40 @@ async function getMyInvitations(req, res, next) {
   }
 }
 
+async function updateInvitationStatus(req, res, next) {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    if (!validateObjectId(id) || !['Accepted', 'Declined'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Valid booking ID and Accepted or Declined status are required.' });
+    }
+    const booking = await Booking.findOneAndUpdate(
+      { _id: id, 'attendees.userId': req.user._id },
+      { $set: { 'attendees.$.attendanceStatus': status } },
+      { new: true }
+    );
+    if (!booking) return res.status(404).json({ success: false, message: 'Invitation not found.' });
+    const io = require('../utils/socket').getIO();
+    if (io) io.to('workspace:admins').emit('invitation:responded', { bookingId: id, attendeeId: req.user._id.toString(), status });
+    const organizer = booking.userId ? await User.findById(booking.userId).select('_id').lean() : null;
+    if (organizer) await createNotification({
+      userId: organizer._id,
+      type: 'MEETING_INVITATION_RESPONSE',
+      title: `Meeting invitation ${status.toLowerCase()}`,
+      message: `${req.user.name} ${status.toLowerCase()} the invitation for ${booking.topic || booking.roomName}.`,
+      bookingId: booking._id,
+    });
+    if (io) io.to(`user:${organizer._id.toString()}`).emit('booking:updated', { booking: booking.toJSON() });
+    return res.status(200).json({ success: true, data: booking.toJSON() });
+  } catch (err) { return next(err); }
+}
+
 /**
  * GET /api/bookings/team (Manager / Admin only)
  */
 async function getTeamBookings(req, res, next) {
   try {
-    const filter = req.user.role === 'Admin' ? {} : { userId: req.user._id };
+    const filter = {};
     if (
       req.query.approvalStatus &&
       ['Approved', 'Pending', 'Rejected', 'Cancelled'].includes(
@@ -684,9 +706,7 @@ async function getTeamBookings(req, res, next) {
 async function getBookingHistory(req, res, next) {
   try {
     const filter = {};
-    if (req.user.role === 'Employee') {
-      filter.bookingOwnerId = req.user._id;
-    } else if (req.user.role === 'Manager') {
+    if (req.user.role !== 'Admin') {
       filter.bookingOwnerId = req.user._id;
     }
 
@@ -792,8 +812,9 @@ async function getBookingById(req, res, next) {
       booking.userId && req.user?._id &&
       booking.userId.toString() === req.user._id.toString()
     );
+    const isAttendee = booking.attendees?.some((a) => a.userId?.toString() === req.user._id.toString());
     const isPrivileged = req.user.role === 'Admin';
-    if (!isOwner && !isPrivileged) {
+    if (!isOwner && !isAttendee && !isPrivileged) {
       return res.status(req.user ? 403 : 401).json({
         success: false,
         message: 'You are not authorized to view this booking.',
@@ -842,11 +863,8 @@ async function updateBooking(req, res, next) {
       existing.userId && existing.userId.toString() === req.user._id.toString();
     const isPrivileged = req.user.role === 'Admin';
 
-    if (isManagerOutsideDepartment(req.user, existing)) {
-      return res.status(403).json({
-        success: false,
-        message: 'Managers can only edit bookings in their department.',
-      });
+    if (!isOwner && !isPrivileged) {
+      return res.status(403).json({ success: false, message: 'Only the booking owner or an administrator can modify this booking.' });
     }
 
     if (!isOwner && !isPrivileged) {
@@ -1065,6 +1083,9 @@ async function approveBooking(req, res, next) {
     if (isManagerOutsideDepartment(req.user, booking)) {
       return res.status(403).json({ success: false, message: 'Managers can only approve bookings in their department.' });
     }
+    if (booking.userId?.toString() === req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'You cannot approve your own booking.' });
+    }
 
     const result = await withRoomDateLock(
       (booking.roomId || booking.roomName).toString(),
@@ -1167,6 +1188,9 @@ async function rejectBooking(req, res, next) {
     if (isManagerOutsideDepartment(req.user, booking)) {
       return res.status(403).json({ success: false, message: 'Managers can only reject bookings in their department.' });
     }
+    if (booking.userId?.toString() === req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'You cannot reject your own booking.' });
+    }
 
     const reason = req.body.reason
       ? String(req.body.reason).trim()
@@ -1223,7 +1247,6 @@ async function rejectBooking(req, res, next) {
 function checkCancellationPermission(existing, user) {
   if (!user) return false;
   if (user.role === 'Admin') return true;
-  if (user.role === 'Manager') return !isManagerOutsideDepartment(user, existing);
   const isOwner =
     existing.userId && existing.userId.toString() === user._id.toString();
   return Boolean(isOwner);
@@ -1560,7 +1583,7 @@ async function verifyBookingQr(req, res, next) {
     if (attendeeId) {
       updated = await Booking.findOneAndUpdate(
         { _id: booking._id, approvalStatus: 'Approved', attendees: { $elemMatch: { userId: req.user._id, checkedInAt: null } } },
-        { $set: { 'attendees.$.checkedInAt': new Date(), 'attendees.$.checkedInBy': req.user._id } },
+        { $set: { 'attendees.$.checkedInAt': new Date(), 'attendees.$.checkedInBy': req.user._id, 'attendees.$.attendanceStatus': 'Present' } },
         { new: true }
       );
     } else updated = await Booking.findOneAndUpdate(
@@ -1657,8 +1680,7 @@ async function completeBooking(req, res, next) {
       });
     }
 
-    const isOwner =
-      booking.userId && booking.userId.toString() === req.user._id.toString();
+    const isOwner = booking.userId?.toString() === req.user._id.toString();
     const isPrivileged = req.user.role === 'Admin';
     if (!isOwner && !isPrivileged) {
       return res.status(403).json({
@@ -1723,9 +1745,7 @@ async function completeBooking(req, res, next) {
  */
 async function getAttendanceReport(req, res, next) {
   try {
-    const filter = req.user.role === 'Admin'
-      ? { approvalStatus: 'Approved' }
-      : { approvalStatus: 'Approved', userId: req.user._id };
+    const filter = { approvalStatus: 'Approved' };
 
     if (req.query.date) {
       const normalized = normalizeDate(String(req.query.date));
@@ -1747,11 +1767,13 @@ async function getAttendanceReport(req, res, next) {
 
     if (
       req.query.attendanceStatus &&
-      ['Pending', 'Checked-In', 'Completed', 'No-Show'].includes(
+      ['Pending', 'Checked-In', 'Completed', 'No-Show', 'Invited', 'Accepted', 'Declined', 'Present', 'Absent'].includes(
         req.query.attendanceStatus
       )
     ) {
-      filter.attendanceStatus = req.query.attendanceStatus;
+      if (['Invited', 'Accepted', 'Declined', 'Present'].includes(req.query.attendanceStatus)) {
+        filter['attendees.attendanceStatus'] = req.query.attendanceStatus;
+      } else filter.attendanceStatus = req.query.attendanceStatus;
     }
 
     const bookings = await Booking.find(filter).sort({
@@ -1759,14 +1781,47 @@ async function getAttendanceReport(req, res, next) {
       startMinutes: -1,
     });
 
-    const data = bookings.map((b) => b.toJSON());
+    const data = bookings.map((b) => {
+      const row = b.toJSON();
+      if (Array.isArray(row.attendees)) {
+        row.attendees = row.attendees.map((attendee) => ({
+          userId: attendee.userId,
+          name: attendee.name,
+          email: attendee.email,
+          attendanceStatus: attendee.checkedInAt
+            ? 'Present'
+            : ['Invited', 'Accepted'].includes(attendee.attendanceStatus) && b.bookingDate < getCurrentDateTimeInZone().date
+            ? 'Absent'
+            : (attendee.attendanceStatus || 'Invited'),
+          checkedInAt: attendee.checkedInAt || null,
+        }));
+      }
+      return row;
+    });
     const summary = {
       total: data.length,
-      checkedIn: data.filter((b) => b.attendanceStatus === 'Checked-In').length,
+      invited: data.reduce((sum, b) => sum + (b.attendees || []).filter((a) => a.attendanceStatus === 'Invited').length, 0),
+      present: data.reduce((sum, b) => sum + (b.attendees || []).filter((a) => a.attendanceStatus === 'Present').length, 0),
+      absent: data.reduce((sum, b) => sum + (b.attendees || []).filter((a) => a.attendanceStatus === 'Absent').length, 0),
+      checkedIn: data.reduce((sum, b) => sum + (b.attendees || []).filter((a) => a.attendanceStatus === 'Present').length, 0),
       completed: data.filter((b) => b.attendanceStatus === 'Completed').length,
       noShow: data.filter((b) => b.attendanceStatus === 'No-Show').length,
-      pending: data.filter((b) => b.attendanceStatus === 'Pending').length,
+      pending: data.reduce((sum, b) => sum + (b.attendees || []).filter((a) => a.attendanceStatus === 'Invited').length, 0),
     };
+    const attendeeRecords = data.flatMap((booking) => (booking.attendees || []).map((attendee) => ({
+      bookingId: booking.id,
+      topic: booking.topic || booking.purpose,
+      roomName: booking.roomName,
+      bookingDate: booking.bookingDate,
+      startTime: booking.startTime,
+      endTime: booking.endTime,
+      organizer: booking.userName,
+      attendeeId: attendee.userId,
+      attendeeName: attendee.name,
+      attendeeEmail: attendee.email,
+      attendanceStatus: attendee.attendanceStatus,
+      checkedInAt: attendee.checkedInAt,
+    })));
 
     return res.status(200).json({
       success: true,
@@ -1774,6 +1829,7 @@ async function getAttendanceReport(req, res, next) {
       summary,
       count: data.length,
       data,
+      attendeeRecords,
     });
   } catch (err) {
     return next(err);
@@ -1910,6 +1966,7 @@ module.exports = {
   getAllBookings,
   getMyBookings,
   getMyInvitations,
+  updateInvitationStatus,
   getTeamBookings,
   getBookingHistory,
   getSingleBookingHistory,

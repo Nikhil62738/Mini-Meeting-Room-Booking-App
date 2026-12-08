@@ -87,8 +87,8 @@ app.use('/api/bookings', bookingRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/policies', policyRoutes);
 app.get('/api/analytics', authenticate, authorize('Admin'), getAnalytics);
-app.get('/api/analytics/export/excel', authenticate, authorize('Admin', 'Manager'), exportBookingsExcel);
-app.get('/api/analytics/export/pdf', authenticate, authorize('Admin', 'Manager'), exportBookingsPdf);
+app.get('/api/analytics/export/excel', authenticate, authorize('Admin'), exportBookingsExcel);
+app.get('/api/analytics/export/pdf', authenticate, authorize('Admin'), exportBookingsPdf);
 
 // Error Handling Middleware
 app.use(notFoundHandler);

@@ -1,4 +1,7 @@
 const { Server } = require('socket.io');
+const jwt = require('jsonwebtoken');
+const User = require('../models/User');
+const Booking = require('../models/Booking');
 
 let io = null;
 
@@ -23,15 +26,24 @@ function initSocket(httpServer, allowedOrigins = ['https://miniroombooking.netli
     },
   });
 
-  io.on('connection', (socket) => {
-    // Global workspace room for dashboard, bookings list, and calendar updates
-    socket.join('workspace:all');
+  io.use(async (socket, next) => {
+    try {
+      const token = socket.handshake.auth?.token;
+      if (!token) return next(new Error('Authentication required'));
+      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'roomflow_dev_fallback_secret_change_me');
+      const user = await User.findById(decoded.sub).select('_id role name isActive');
+      if (!user || !user.isActive) return next(new Error('Active account required'));
+      socket.data.user = { id: user._id.toString(), role: user.role, name: user.name };
+      next();
+    } catch {
+      next(new Error('Invalid authentication token'));
+    }
+  });
 
-    socket.on('join:user', (userId) => {
-      if (userId) {
-        socket.join(`user:${String(userId)}`);
-      }
-    });
+  io.on('connection', (socket) => {
+    const currentUser = socket.data.user;
+    socket.join(`user:${currentUser.id}`);
+    if (currentUser.role === 'Admin') socket.join('workspace:admins');
 
     socket.on('join:room', ({ roomName, date } = {}) => {
       if (roomName) {
@@ -54,10 +66,16 @@ function initSocket(httpServer, allowedOrigins = ['https://miniroombooking.netli
     // --- WebRTC Video Conference Signaling ---
     socket.data.webrtcRooms = new Set();
 
-    socket.on('webrtc:join', async ({ meetingId, user } = {}) => {
+    socket.on('webrtc:join', async ({ meetingId } = {}) => {
       if (!meetingId) return;
+      const booking = await Booking.findOne({ meetingRoomId: String(meetingId) }).select('userId attendees approvalStatus');
+      const canJoin = booking && booking.approvalStatus === 'Approved' && (
+        booking.userId?.toString() === currentUser.id || currentUser.role === 'Admin' ||
+        booking.attendees.some((attendee) => attendee.userId?.toString() === currentUser.id)
+      );
+      if (!canJoin) return socket.emit('webrtc:error', { message: 'You are not invited to this meeting.' });
       const roomKey = `webrtc:${meetingId}`;
-      socket.data.webrtcUser = user || { name: 'Guest' };
+      socket.data.webrtcUser = { id: currentUser.id, name: currentUser.name, role: currentUser.role };
       socket.data.webrtcRooms.add(roomKey);
 
       const existingSockets = await io.in(roomKey).fetchSockets();
@@ -149,61 +167,61 @@ function getIO() {
 function emitBookingCreated({ booking, seriesCount = 1 }) {
   if (!io || !booking) return;
   const payload = {
-    booking,
     seriesCount,
     roomName: booking.roomName,
     bookingDate: booking.bookingDate,
     message: `${booking.roomName} booked for ${booking.startTime}–${booking.endTime} on ${booking.bookingDate} by ${booking.userName}.`,
   };
-  io.to('workspace:all').emit('booking:created', payload);
-  io.to(`room:${booking.roomName}`).emit('room:availability', payload);
-  io.to(`room:${booking.roomName}:${booking.bookingDate}`).emit(
-    'room:slot-booked',
-    payload
-  );
+  io.to('workspace:admins').emit('booking:created', { ...payload, booking });
+  const available = { roomName: booking.roomName, bookingDate: booking.bookingDate, startTime: booking.startTime, endTime: booking.endTime };
+  io.to(`room:${booking.roomName}`).emit('room:availability', available);
+  io.to(`room:${booking.roomName}:${booking.bookingDate}`).emit('room:slot-booked', available);
+  if (booking.userId) io.to(`user:${booking.userId.toString()}`).emit('booking:created', { ...payload, booking });
+  (booking.attendees || []).forEach((a) => { if (a.userId) io.to(`user:${a.userId.toString()}`).emit('booking:created', { ...payload, booking }); });
 }
 
 function emitBookingUpdated({ booking, previousRoomName, previousDate }) {
   if (!io || !booking) return;
   const payload = {
-    booking,
     previousRoomName,
     previousDate,
     roomName: booking.roomName,
     bookingDate: booking.bookingDate,
     message: `${booking.roomName} reservation updated to ${booking.bookingDate} (${booking.startTime}–${booking.endTime}).`,
   };
-  io.to('workspace:all').emit('booking:updated', payload);
-  io.to(`room:${booking.roomName}`).emit('room:availability', payload);
+  io.to('workspace:admins').emit('booking:updated', { ...payload, booking });
+  const available = { roomName: booking.roomName, bookingDate: booking.bookingDate, startTime: booking.startTime, endTime: booking.endTime };
+  io.to(`room:${booking.roomName}`).emit('room:availability', available);
   io.to(`room:${booking.roomName}:${booking.bookingDate}`).emit(
     'room:availability',
-    payload
+    available
   );
   if (previousRoomName && previousDate) {
-    io.to(`room:${previousRoomName}`).emit('room:availability', payload);
+    io.to(`room:${previousRoomName}`).emit('room:availability', { roomName: previousRoomName, bookingDate: previousDate });
     io.to(`room:${previousRoomName}:${previousDate}`).emit(
       'room:availability',
-      payload
+      { roomName: previousRoomName, bookingDate: previousDate }
     );
   }
+  if (booking.userId) io.to(`user:${booking.userId.toString()}`).emit('booking:updated', { ...payload, booking });
+  (booking.attendees || []).forEach((a) => { if (a.userId) io.to(`user:${a.userId.toString()}`).emit('booking:updated', { ...payload, booking }); });
 }
 
 function emitBookingCancelled({ booking, reason }) {
   if (!io || !booking) return;
   const payload = {
-    booking,
     bookingId: booking.id || booking._id?.toString(),
     roomName: booking.roomName,
     bookingDate: booking.bookingDate,
     reason: reason || '',
     message: `${booking.roomName} slot (${booking.startTime}–${booking.endTime} on ${booking.bookingDate}) is now available.`,
   };
-  io.to('workspace:all').emit('booking:cancelled', payload);
-  io.to(`room:${booking.roomName}`).emit('room:availability', payload);
-  io.to(`room:${booking.roomName}:${booking.bookingDate}`).emit(
-    'room:slot-freed',
-    payload
-  );
+  io.to('workspace:admins').emit('booking:cancelled', { ...payload, booking });
+  const available = { roomName: booking.roomName, bookingDate: booking.bookingDate, startTime: booking.startTime, endTime: booking.endTime };
+  io.to(`room:${booking.roomName}`).emit('room:availability', available);
+  io.to(`room:${booking.roomName}:${booking.bookingDate}`).emit('room:slot-freed', available);
+  if (booking.userId) io.to(`user:${booking.userId.toString()}`).emit('booking:cancelled', { ...payload, booking });
+  (booking.attendees || []).forEach((a) => { if (a.userId) io.to(`user:${a.userId.toString()}`).emit('booking:cancelled', { ...payload, booking }); });
 }
 
 function emitBookingReviewed({ booking, status }) {
@@ -215,15 +233,16 @@ function emitBookingReviewed({ booking, status }) {
     bookingDate: booking.bookingDate,
     message: `Booking for ${booking.roomName} (${booking.bookingDate}) was ${status.toLowerCase()}.`,
   };
-  io.to('workspace:all').emit('booking:reviewed', payload);
-  io.to(`room:${booking.roomName}`).emit('room:availability', payload);
+  io.to('workspace:admins').emit('booking:reviewed', { ...payload, booking });
+  io.to(`room:${booking.roomName}`).emit('room:availability', { roomName: booking.roomName, bookingDate: booking.bookingDate });
   io.to(`room:${booking.roomName}:${booking.bookingDate}`).emit(
     'room:availability',
-    payload
+    { roomName: booking.roomName, bookingDate: booking.bookingDate }
   );
-  if (booking.userId) {
-    io.to(`user:${booking.userId.toString()}`).emit('booking:reviewed', payload);
-  }
+  if (booking.userId) io.to(`user:${booking.userId.toString()}`).emit('booking:reviewed', { ...payload, booking });
+  (booking.attendees || []).forEach((attendee) => {
+    if (attendee.userId) io.to(`user:${attendee.userId.toString()}`).emit('booking:reviewed', { ...payload, booking });
+  });
 }
 
 function emitBookingConflict({ roomName, bookingDate, startTime, endTime, attemptedBy, reason }) {

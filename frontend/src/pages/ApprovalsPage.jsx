@@ -28,6 +28,7 @@ export default function ApprovalsPage() {
 
   // Attendance tab state
   const [attendanceRows, setAttendanceRows] = useState([]);
+  const [attendeeRows, setAttendeeRows] = useState([]);
   const [attendanceSummary, setAttendanceSummary] = useState({
     total: 0,
     checkedIn: 0,
@@ -63,6 +64,7 @@ export default function ApprovalsPage() {
       if (attendanceFilter) params.attendanceStatus = attendanceFilter;
       const res = await bookingService.getAttendanceReport(params);
       setAttendanceRows(res.data || []);
+      setAttendeeRows(res.attendeeRecords || []);
       if (res.summary) setAttendanceSummary(res.summary);
     } catch (err) {
       toast.error(extractApiError(err).message);
@@ -335,7 +337,7 @@ export default function ApprovalsPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-card">
             <div className="flex flex-wrap gap-2">
-              {['', 'Pending', 'Checked-In', 'Completed', 'No-Show'].map((st) => (
+              {['', 'Invited', 'Accepted', 'Declined', 'Present', 'Pending', 'Checked-In', 'Completed', 'No-Show'].map((st) => (
                 <button
                   key={st || 'all'}
                   type="button"
@@ -375,74 +377,43 @@ export default function ApprovalsPage() {
                     <tr>
                       <th className="px-5 py-3.5">Room &amp; Schedule</th>
                       <th className="px-5 py-3.5">Organizer</th>
+                      <th className="px-5 py-3.5">Invitee Attendance</th>
                       <th className="px-5 py-3.5">Attendance</th>
                       <th className="px-5 py-3.5">Check-In Timestamp</th>
                       <th className="px-5 py-3.5 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {attendanceRows.map((b) => (
-                      <tr key={b.id} className="hover:bg-slate-50/70">
+                    {attendeeRows.length > 0 ? attendeeRows.map((a) => (
+                      <tr key={`${a.bookingId}-${a.attendeeId}`} className="hover:bg-slate-50/70">
                         <td className="px-5 py-3.5">
-                          <p className="font-semibold text-slate-900">{b.roomName}</p>
-                          <p className="text-xs text-slate-500">
-                            {formatReadableDate(b.bookingDate)} ·{' '}
-                            {formatTime12h(b.startTime)} – {formatTime12h(b.endTime)}
-                          </p>
+                          <p className="font-semibold text-slate-900">{a.roomName}</p>
+                          <p className="text-xs text-slate-500">{a.topic} · {formatReadableDate(a.bookingDate)} · {formatTime12h(a.startTime)} – {formatTime12h(a.endTime)}</p>
                         </td>
-                        <td className="px-5 py-3.5 text-xs text-slate-700">
-                          <p className="font-semibold text-slate-900">{b.userName}</p>
-                          <p>{b.department || 'General'}</p>
-                        </td>
+                        <td className="px-5 py-3.5 text-xs text-slate-700">{a.organizer}</td>
+                        <td className="px-5 py-3.5 text-xs text-slate-700">{a.attendeeName}<br />{a.attendeeEmail}</td>
                         <td className="px-5 py-3.5">
                           <span
                             className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
-                              b.attendanceStatus === 'Completed'
+                              a.attendanceStatus === 'Present'
                                 ? 'bg-indigo-50 text-indigo-700'
-                                : b.attendanceStatus === 'Checked-In'
+                                : a.attendanceStatus === 'Accepted'
                                 ? 'bg-emerald-50 text-emerald-700'
-                                : b.attendanceStatus === 'No-Show'
+                                : a.attendanceStatus === 'Declined' || a.attendanceStatus === 'Absent'
                                 ? 'bg-rose-50 text-rose-700'
                                 : 'bg-amber-50 text-amber-700'
                             }`}
                           >
-                            {b.attendanceStatus || 'Pending'}
+                            {a.attendanceStatus || 'Invited'}
                           </span>
                         </td>
                         <td className="px-5 py-3.5 text-xs text-slate-600">
-                          {b.checkedInAt ? (
-                            <>
-                              <p>{new Date(b.checkedInAt).toLocaleString()}</p>
-                              {b.checkedInByName && (
-                                <p className="text-[11px] text-slate-400">
-                                  By {b.checkedInByName}
-                                </p>
-                              )}
-                            </>
-                          ) : (
-                            '—'
-                          )}
+                          {a.checkedInAt ? new Date(a.checkedInAt).toLocaleString() : '—'}
                         </td>
-                        <td className="px-5 py-3.5 text-right">
-                          {!b.completedAt && b.attendanceStatus !== 'No-Show' ? (
-                            <button
-                              type="button"
-                              disabled={actionId === b.id}
-                              onClick={() => handleMarkComplete(b)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-600 hover:text-white"
-                            >
-                              <CheckSquare className="h-3.5 w-3.5" />
-                              Complete
-                            </button>
-                          ) : (
-                            <span className="text-xs text-slate-400">
-                              {b.completedAt
-                                ? `Completed ${new Date(b.completedAt).toLocaleTimeString()}`
-                                : 'Closed'}
-                            </span>
-                          )}
-                        </td>
+                        <td className="px-5 py-3.5 text-right">—</td>
                       </tr>
+                    )) : attendanceRows.map((b) => (
+                      <tr key={b.id} className="hover:bg-slate-50/70"><td className="px-5 py-3.5">{b.roomName} · {formatReadableDate(b.bookingDate)}</td><td>{b.userName}</td><td>No invitees</td><td>{b.attendanceStatus}</td><td>{b.checkedInAt ? new Date(b.checkedInAt).toLocaleString() : '—'}</td><td>—</td></tr>
                     ))}
                   </tbody>
                 </table>

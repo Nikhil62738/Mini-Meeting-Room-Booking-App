@@ -13,7 +13,7 @@ import { bookingService } from '../services/bookingService';
 import { extractApiError } from '../services/api';
 import { useToast } from './ToastProvider';
 
-export default function QrCheckInModal({ isOpen, booking, onClose, onCheckedIn }) {
+export default function QrCheckInModal({ isOpen = true, booking, onClose, onCheckedIn }) {
   const toast = useToast();
   const [qrData, setQrData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -57,7 +57,7 @@ export default function QrCheckInModal({ isOpen, booking, onClose, onCheckedIn }
       const res = await bookingService.verifyBookingQr(qrData.qrToken);
       setQrData((prev) => ({
         ...prev,
-        checkedInAt: res.data.checkedInAt,
+        checkedInAt: res.data.checkedInAt || new Date().toISOString(),
         checkedInByName: res.data.checkedInByName,
         attendanceStatus: res.data.attendanceStatus,
       }));
@@ -179,7 +179,7 @@ export default function QrCheckInModal({ isOpen, booking, onClose, onCheckedIn }
                     </span>
                   </div>
 
-                  {!qrData.completedAt && (
+                  {!booking.attendees?.some((a) => a.userId === booking.currentUserId) && !qrData.completedAt && (
                     <button
                       type="button"
                       disabled={completing}
@@ -195,7 +195,7 @@ export default function QrCheckInModal({ isOpen, booking, onClose, onCheckedIn }
                     </button>
                   )}
                 </div>
-              ) : qrData.attendanceStatus === 'No-Show' ? (
+              ) : !booking.isInvitee && qrData.attendanceStatus === 'No-Show' ? (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
                   Marked as No-Show (check-in window elapsed).
                 </div>
