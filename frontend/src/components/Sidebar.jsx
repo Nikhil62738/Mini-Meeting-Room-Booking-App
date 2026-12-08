@@ -25,12 +25,12 @@ export default function Sidebar({ isOpen, onClose }) {
   const workspaceLinks = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/rooms', label: 'Browse Rooms', icon: DoorOpen },
-    { to: '/calendar', label: 'Calendar', icon: CalendarRange },
+    ...(isAdmin ? [{ to: '/calendar', label: 'Calendar', icon: CalendarRange }] : []),
     { to: '/book', label: 'Book a Room', icon: CalendarPlus },
     { to: '/meeting', label: 'Video Meetings', icon: Video },
     { to: '/check-in', label: 'QR Check-In', icon: QrCode },
     { to: '/my-bookings', label: 'My Bookings', icon: CalendarCheck },
-    { to: '/history', label: 'Booking History', icon: History },
+    ...(isAdmin ? [{ to: '/history', label: 'Booking History', icon: History }] : []),
     { to: '/notifications', label: 'Notifications', icon: Bell },
   ];
 

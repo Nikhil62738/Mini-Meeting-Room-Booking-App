@@ -428,11 +428,20 @@ async function createBooking(req, res, next) {
               bookingId: primaryBooking._id,
             });
             if (att.email) {
+              const inviteBooking = {
+                ...primaryBooking,
+                attendeeId: att.userId,
+                qrNonce: primaryBooking.qrNonce,
+              };
+              const attendeeQrToken = signBookingQrToken(inviteBooking);
+              const attendeeQrImage = await generateBookingQrDataUrl(attendeeQrToken);
               await dispatchMessage('Meeting invitation email', () =>
                 sendTeamMeetingInviteEmail(
                   att.email,
                   primaryBooking,
-                  req.user.name
+                  req.user.name,
+                  attendeeQrImage,
+                  attendeeQrToken
                 )
               );
             }
@@ -468,7 +477,32 @@ async function createBooking(req, res, next) {
  */
 async function getAllBookings(req, res, next) {
   try {
-    const filter = {};
+    // Employees only see meetings they booked. Managers can review their
+    // department; the Admin role is the only role with global visibility.
+    const filter = req.user.role === 'Employee'
+      ? { userId: req.user._id }
+      : req.user.role === 'Manager'
+      ? { department: req.user.department || '__NO_MANAGER_DEPARTMENT__' }
+      : {};
+
+    // Room booking forms need occupied time ranges for conflict prevention.
+    // Return only the minimum public availability fields in this mode.
+    if (req.query.availability === 'true') {
+      const availabilityFilter = {};
+      if (req.query.date) {
+        const date = normalizeDate(String(req.query.date));
+        if (!date) return res.status(400).json({ success: false, message: 'Invalid date filter. Use YYYY-MM-DD format.' });
+        availabilityFilter.bookingDate = date;
+      }
+      if (req.query.room && String(req.query.room).trim()) {
+        availabilityFilter.roomName = { $regex: `^${escapeRegex(String(req.query.room).trim())}$`, $options: 'i' };
+      }
+      availabilityFilter.approvalStatus = { $in: ['Approved', 'Pending'] };
+      const slots = await Booking.find(availabilityFilter)
+        .select('roomName bookingDate startTime endTime startMinutes endMinutes approvalStatus')
+        .sort({ bookingDate: 1, startMinutes: 1 }).lean();
+      return res.status(200).json({ success: true, count: slots.length, data: slots });
+    }
 
     if (req.query.date) {
       const normalizedDate = normalizeDate(String(req.query.date));
@@ -518,23 +552,6 @@ async function getAllBookings(req, res, next) {
       };
     }
 
-    if (req.user?.role === 'Manager') {
-      filter.department = req.user.department || '__NO_MANAGER_DEPARTMENT__';
-    }
-
-    if (req.query.mine === 'true' && req.user) {
-      const mineCond = [
-        { userId: req.user._id },
-        { 'attendees.userId': req.user._id },
-      ];
-      if (filter.$or) {
-        filter.$and = [{ $or: filter.$or }, { $or: mineCond }];
-        delete filter.$or;
-      } else {
-        filter.$or = mineCond;
-      }
-    }
-
     const { docs: bookings, total, page, limit, totalPages } =
       await executePaginatedQuery(
         Booking,
@@ -567,10 +584,7 @@ async function getMyBookings(req, res, next) {
       await executePaginatedQuery(
         Booking,
         {
-          $or: [
-            { userId: req.user._id },
-            { 'attendees.userId': req.user._id },
-          ],
+          userId: req.user._id,
         },
         { bookingDate: 1, startMinutes: 1 },
         req.query
@@ -596,10 +610,7 @@ async function getMyBookings(req, res, next) {
  */
 async function getTeamBookings(req, res, next) {
   try {
-    const filter = {};
-    if (req.user.role === 'Manager') {
-      filter.department = req.user.department || '__NO_MANAGER_DEPARTMENT__';
-    }
+    const filter = req.user.role === 'Admin' ? {} : { userId: req.user._id };
     if (
       req.query.approvalStatus &&
       ['Approved', 'Pending', 'Rejected', 'Cancelled'].includes(
@@ -642,11 +653,7 @@ async function getBookingHistory(req, res, next) {
     if (req.user.role === 'Employee') {
       filter.bookingOwnerId = req.user._id;
     } else if (req.user.role === 'Manager') {
-      filter.bookingId = {
-        $in: req.user.department
-          ? await Booking.distinct('_id', { department: req.user.department })
-          : [],
-      };
+      filter.bookingOwnerId = req.user._id;
     }
 
     if (req.query.room && String(req.query.room).trim()) {
@@ -706,8 +713,7 @@ async function getSingleBookingHistory(req, res, next) {
       return res.status(404).json({ success: false, message: 'Booking not found.' });
     }
     const isOwner = booking.userId?.toString() === req.user._id.toString();
-    const isPrivileged = ['Admin', 'Manager'].includes(req.user.role) &&
-      !isManagerOutsideDepartment(req.user, booking);
+    const isPrivileged = req.user.role === 'Admin';
     if (!isOwner && !isPrivileged) {
       return res.status(403).json({ success: false, message: 'You are not authorized to view this booking history.' });
     }
@@ -752,8 +758,7 @@ async function getBookingById(req, res, next) {
       booking.userId && req.user?._id &&
       booking.userId.toString() === req.user._id.toString()
     );
-    const isPrivileged = ['Admin', 'Manager'].includes(req.user?.role) &&
-      !isManagerOutsideDepartment(req.user, booking);
+    const isPrivileged = req.user.role === 'Admin';
     if (!isOwner && !isPrivileged) {
       return res.status(req.user ? 403 : 401).json({
         success: false,
@@ -801,8 +806,7 @@ async function updateBooking(req, res, next) {
 
     const isOwner =
       existing.userId && existing.userId.toString() === req.user._id.toString();
-    const isPrivileged = req.user.role === 'Admin' ||
-      (req.user.role === 'Manager' && !isManagerOutsideDepartment(req.user, existing));
+    const isPrivileged = req.user.role === 'Admin';
 
     if (isManagerOutsideDepartment(req.user, existing)) {
       return res.status(403).json({
@@ -1385,11 +1389,10 @@ async function getBookingQrToken(req, res, next) {
       });
     }
 
-    const isOwner =
-      booking.userId && booking.userId.toString() === req.user._id.toString();
-    const isPrivileged = req.user.role === 'Admin' ||
-      (req.user.role === 'Manager' && !isManagerOutsideDepartment(req.user, booking));
-    if (!isOwner && !isPrivileged) {
+    const isOwner = booking.userId?.toString() === req.user._id.toString();
+    const isAttendee = booking.attendees?.some((item) => item.userId?.toString() === req.user._id.toString());
+    const isPrivileged = req.user.role === 'Admin';
+    if (!isOwner && !isAttendee && !isPrivileged) {
       return res.status(403).json({
         success: false,
         message: 'Access denied. Only the booking owner or a manager/admin can access this QR token.',
@@ -1408,7 +1411,8 @@ async function getBookingQrToken(req, res, next) {
       await booking.save();
     }
 
-    const qrToken = signBookingQrToken(booking);
+    const attendeeId = isAttendee && !isOwner ? req.user._id : null;
+    const qrToken = signBookingQrToken({ ...booking.toObject(), attendeeId });
     const qrImageDataUrl = await generateBookingQrDataUrl(qrToken);
     return res.status(200).json({
       success: true,
@@ -1470,6 +1474,17 @@ async function verifyBookingQr(req, res, next) {
       });
     }
 
+    const attendeeId = decoded.attendeeId || null;
+    const attendee = attendeeId && booking.attendees.find(
+      (item) => item.userId?.toString() === attendeeId
+    );
+    if (attendeeId && (!attendee || attendeeId !== req.user._id.toString())) {
+      return res.status(403).json({ success: false, message: 'This QR pass belongs to another meeting attendee.' });
+    }
+    if (!attendeeId && booking.userId?.toString() !== req.user._id.toString() && req.user.role !== 'Admin') {
+      return res.status(403).json({ success: false, message: 'This QR pass is not assigned to your account.' });
+    }
+
     if (
       (booking.qrNonce && decoded.nonce !== booking.qrNonce) ||
       booking.roomName !== decoded.room ||
@@ -1489,21 +1504,32 @@ async function verifyBookingQr(req, res, next) {
       });
     }
 
-    if (booking.attendanceStatus === 'No-Show') {
+    if (attendeeId && attendee.checkedInAt) {
+      return res.status(409).json({ success: false, message: 'This attendee has already checked in.' });
+    }
+
+    if (!attendeeId && booking.attendanceStatus === 'No-Show') {
       return res.status(409).json({
         success: false,
         message: 'Cannot check in: this booking was marked as No-Show.',
       });
     }
 
-    if (booking.checkedInAt || booking.attendanceStatus === 'Checked-In' || booking.attendanceStatus === 'Completed') {
+    if (!attendeeId && (booking.checkedInAt || booking.attendanceStatus === 'Checked-In' || booking.attendanceStatus === 'Completed')) {
       return res.status(409).json({
         success: false,
         message: `Already checked in${booking.checkedInAt ? ` at ${new Date(booking.checkedInAt).toLocaleString()}` : ''}. Duplicate check-in is not allowed.`,
       });
     }
 
-    const updated = await Booking.findOneAndUpdate(
+    let updated;
+    if (attendeeId) {
+      updated = await Booking.findOneAndUpdate(
+        { _id: booking._id, approvalStatus: 'Approved', attendees: { $elemMatch: { userId: req.user._id, checkedInAt: null } } },
+        { $set: { 'attendees.$.checkedInAt': new Date(), 'attendees.$.checkedInBy': req.user._id } },
+        { new: true }
+      );
+    } else updated = await Booking.findOneAndUpdate(
       {
         _id: booking._id,
         checkedInAt: null,
@@ -1533,11 +1559,10 @@ async function verifyBookingQr(req, res, next) {
       booking: updated,
       action: 'CHECKED_IN',
       user: req.user,
-      reason: 'QR code meeting check-in verified',
-      newState: {
-        attendanceStatus: 'Checked-In',
-        checkedInAt: updated.checkedInAt,
-      },
+      reason: attendeeId ? `QR check-in verified for attendee ${req.user.name}` : 'QR code meeting check-in verified',
+      newState: attendeeId
+        ? { attendeeId, checkedInAt: updated.attendees.find((item) => item.userId?.toString() === attendeeId)?.checkedInAt }
+        : { attendanceStatus: 'Checked-In', checkedInAt: updated.checkedInAt },
     });
 
     emitBookingUpdated({
@@ -1546,12 +1571,22 @@ async function verifyBookingQr(req, res, next) {
       previousDate: updated.bookingDate,
     });
 
-    if (updated.userId) {
+    if (updated.userId && !attendeeId) {
       await createNotification({
         userId: updated.userId,
         type: 'BOOKING_CHECKED_IN',
         title: 'Room Check-In Verified',
         message: `QR check-in verified for ${updated.roomName} (${updated.bookingDate}) by ${req.user.name}.`,
+        bookingId: updated._id,
+      });
+    }
+
+    if (attendeeId) {
+      await createNotification({
+        userId: req.user._id,
+        type: 'BOOKING_CHECKED_IN',
+        title: 'Meeting Check-In Verified',
+        message: `Your QR check-in was verified for ${updated.roomName} (${updated.bookingDate}).`,
         bookingId: updated._id,
       });
     }
@@ -1590,8 +1625,7 @@ async function completeBooking(req, res, next) {
 
     const isOwner =
       booking.userId && booking.userId.toString() === req.user._id.toString();
-    const isPrivileged = req.user.role === 'Admin' ||
-      (req.user.role === 'Manager' && !isManagerOutsideDepartment(req.user, booking));
+    const isPrivileged = req.user.role === 'Admin';
     if (!isOwner && !isPrivileged) {
       return res.status(403).json({
         success: false,
@@ -1655,11 +1689,9 @@ async function completeBooking(req, res, next) {
  */
 async function getAttendanceReport(req, res, next) {
   try {
-    const filter = { approvalStatus: 'Approved' };
-
-    if (req.user.role === 'Manager') {
-      filter.department = req.user.department || '__NO_MANAGER_DEPARTMENT__';
-    }
+    const filter = req.user.role === 'Admin'
+      ? { approvalStatus: 'Approved' }
+      : { approvalStatus: 'Approved', userId: req.user._id };
 
     if (req.query.date) {
       const normalized = normalizeDate(String(req.query.date));
@@ -1820,8 +1852,7 @@ async function getVideoMeetingRoom(req, res, next) {
       booking.attendees.some(
         (a) => a.userId && a.userId.toString() === req.user._id.toString()
       );
-    const isPrivileged = req.user.role === 'Admin' ||
-      (req.user.role === 'Manager' && !isManagerOutsideDepartment(req.user, booking));
+    const isPrivileged = req.user.role === 'Admin';
 
     if (!isOwner && !isAttendee && !isPrivileged) {
       return res.status(403).json({

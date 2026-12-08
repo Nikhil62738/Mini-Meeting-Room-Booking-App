@@ -52,7 +52,7 @@ function toLocalTimeStr(dateObj) {
 
 export default function CalendarPage() {
   const navigate = useNavigate();
-  const { user, isAdmin, isManager } = useAuth();
+  const { user, isAdmin } = useAuth();
   const toast = useToast();
   const today = getTodayDateString();
 
@@ -78,7 +78,7 @@ export default function CalendarPage() {
 
   const canModifyBooking = (booking) => {
     if (!user) return false;
-    if (isAdmin || isManager) return true;
+    if (isAdmin) return true;
     return booking.userId === user.id;
   };
 
@@ -102,7 +102,7 @@ export default function CalendarPage() {
         extendedProps: { booking: b },
       };
     });
-  }, [bookings, user, isAdmin, isManager]);
+  }, [bookings, user, isAdmin]);
 
   const handleDateClick = (info) => {
     const clickedDate = info.dateStr.slice(0, 10);

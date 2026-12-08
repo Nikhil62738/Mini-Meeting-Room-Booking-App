@@ -21,6 +21,7 @@ function signBookingQrToken(booking) {
     start: booking.startTime,
     end: booking.endTime,
     nonce: booking.qrNonce || '',
+    attendeeId: booking.attendeeId ? booking.attendeeId.toString() : undefined,
     iat: Date.now(),
   };
 

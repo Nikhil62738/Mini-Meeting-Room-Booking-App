@@ -11,10 +11,8 @@ function safeSpreadsheetText(value) {
 }
 
 function buildExportFilter(req) {
-  const filter = {};
-  if (req.user && req.user.role === 'Employee') {
-    filter.userId = req.user._id;
-  } else if (req.user?.role === 'Manager') {
+  const filter = req.user.role === 'Employee' ? { userId: req.user._id } : {};
+  if (req.user.role === 'Manager') {
     filter.department = req.user.department || '__NO_MANAGER_DEPARTMENT__';
   }
 

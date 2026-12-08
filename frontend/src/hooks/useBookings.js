@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { bookingService } from '../services/bookingService';
 import { extractApiError } from '../services/api';
 import { useSocket } from '../context/SocketContext';
+import { useAuth } from '../context/AuthContext';
 
 export function useBookings(filters = {}) {
   const [bookings, setBookings] = useState([]);
@@ -14,6 +15,7 @@ export function useBookings(filters = {}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const { socket } = useSocket();
+  const { user: currentUser } = useAuth();
 
   const {
     date = '',
@@ -51,7 +53,7 @@ export function useBookings(filters = {}) {
     } finally {
       setLoading(false);
     }
-  }, [date, room, user, status, priority, page, limit]);
+  }, [date, room, user, status, priority, page, limit, currentUser?.id]);
 
   useEffect(() => {
     fetchBookings();

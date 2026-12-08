@@ -88,6 +88,8 @@ const bookingSchema = new mongoose.Schema(
           name: { type: String, trim: true },
           email: { type: String, trim: true },
           phone: { type: String, trim: true, default: '' },
+          checkedInAt: { type: Date, default: null },
+          checkedInBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
         },
       ],
       default: [],

@@ -106,6 +106,7 @@ export default function BookRoomPage() {
       const res = await bookingService.getBookings({
         room: formData.roomName,
         date: formData.bookingDate,
+        availability: 'true',
       });
       const activeOnly = (res.data || []).filter(
         (b) => b.approvalStatus !== 'Cancelled' && b.approvalStatus !== 'Rejected'

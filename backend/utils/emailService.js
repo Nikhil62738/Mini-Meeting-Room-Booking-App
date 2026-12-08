@@ -273,7 +273,7 @@ async function sendBookingReminderEmail(recipientEmail, booking, minutesBefore) 
   });
 }
 
-async function sendTeamMeetingInviteEmail(recipientEmail, booking, managerName) {
+async function sendTeamMeetingInviteEmail(recipientEmail, booking, managerName, qrImageDataUrl = '', qrToken = '') {
   const topic = booking.topic || booking.purpose || 'Team Meeting';
   const venue = booking.venue || booking.roomName;
   return sendEmail({
@@ -283,10 +283,10 @@ async function sendTeamMeetingInviteEmail(recipientEmail, booking, managerName) 
     )})`,
     text: `${managerName} has scheduled a meeting.\nTopic: ${topic}\nDate: ${booking.bookingDate}\nTime: ${formatTime12h(
       booking.startTime
-    )} - ${formatTime12h(booking.endTime)}\nVenue: ${venue}`,
+    )} - ${formatTime12h(booking.endTime)}\nVenue: ${venue}${qrToken ? `\nYour individual QR check-in token (paste this at the QR Check-In page):\n${qrToken}` : ''}`,
     html: buildBookingDetailsHtml(
       booking,
-      `<p style="font-size:14px;"><strong>Scheduled by:</strong> ${managerName}<br/><strong>Topic:</strong> ${topic}<br/><strong>Venue:</strong> ${venue}</p>`
+      `<p style="font-size:14px;"><strong>Scheduled by:</strong> ${managerName}<br/><strong>Topic:</strong> ${topic}<br/><strong>Venue:</strong> ${venue}</p>${qrToken ? '<p style="font-size:14px;">Your individual QR check-in token (paste this on the QR Check-In page if scanning is unavailable):</p><p style="padding:12px;background:#f1f5f9;word-break:break-all;font-family:monospace;">' + qrToken + '</p>' : ''}${qrImageDataUrl ? '<p style="font-size:14px;">Your personal QR check-in pass is below. Present it at the room entrance.</p><img alt="Personal meeting QR check-in pass" width="240" height="240" src="' + qrImageDataUrl + '" />' : ''}`
     ),
     eventType: 'MEETING_INVITATION',
   });

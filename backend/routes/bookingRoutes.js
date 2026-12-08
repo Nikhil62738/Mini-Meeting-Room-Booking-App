@@ -29,33 +29,32 @@ const {
 } = require('../utils/bookingValidation');
 const {
   authenticate,
-  optionalAuthenticate,
   authorize,
 } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
 router.get('/my', authenticate, getMyBookings);
-router.get('/team', authenticate, authorize('Manager', 'Admin'), getTeamBookings);
-router.get('/attendance', authenticate, authorize('Manager', 'Admin'), getAttendanceReport);
+router.get('/team', authenticate, authorize('Admin'), getTeamBookings);
+router.get('/attendance', authenticate, authorize('Admin'), getAttendanceReport);
 router.get('/audit-overlaps', authenticate, authorize('Admin'), auditScheduleOverlaps);
 router.get('/meeting/:meetingRoomId', authenticate, getVideoMeetingRoom);
 router.get('/history', authenticate, getBookingHistory);
-router.get('/export/excel', authenticate, exportBookingsExcel);
-router.get('/export/pdf', authenticate, exportBookingsPdf);
+router.get('/export/excel', authenticate, authorize('Admin'), exportBookingsExcel);
+router.get('/export/pdf', authenticate, authorize('Admin'), exportBookingsPdf);
 router.post('/verify-qr', authenticate, verifyBookingQr);
 
 router
   .route('/')
-  .post(optionalAuthenticate, createBookingRules, handleValidationErrors, createBooking)
-  .get(optionalAuthenticate, getAllBookings);
+  .post(authenticate, createBookingRules, handleValidationErrors, createBooking)
+  .get(authenticate, getAllBookings);
 
 router
   .route('/:id')
-  .get(optionalAuthenticate, getBookingById)
+  .get(authenticate, getBookingById)
   .patch(authenticate, updateBooking)
   .put(authenticate, updateBooking)
-  .delete(optionalAuthenticate, cancelBooking);
+  .delete(authenticate, cancelBooking);
 
 router.get('/:id/history', authenticate, getSingleBookingHistory);
 router.get('/:id/qr', authenticate, getBookingQrToken);

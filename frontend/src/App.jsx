@@ -72,7 +72,7 @@ export default function App() {
             <Route
               path="/calendar"
               element={
-                <ProtectedLayout>
+                <ProtectedLayout allowedRoles={['Admin']}>
                   <CalendarPage />
                 </ProtectedLayout>
               }
@@ -112,7 +112,7 @@ export default function App() {
             <Route
               path="/history"
               element={
-                <ProtectedLayout>
+                <ProtectedLayout allowedRoles={['Admin']}>
                   <BookingHistoryPage />
                 </ProtectedLayout>
               }

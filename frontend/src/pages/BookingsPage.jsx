@@ -35,7 +35,7 @@ import {
 
 export default function BookingsPage() {
   const navigate = useNavigate();
-  const { user, isManager, isAdmin } = useAuth();
+  const { user, isAdmin } = useAuth();
   const toast = useToast();
 
   const [dateFilter, setDateFilter] = useState('');
@@ -55,7 +55,7 @@ export default function BookingsPage() {
 
   const canManageBooking = (booking) => {
     if (!user) return true;
-    if (isAdmin || isManager) return true;
+    if (isAdmin) return true;
     if (booking.userId && booking.userId === user.id) return true;
     return !booking.userId && booking.userName?.toLowerCase() === user.name?.toLowerCase();
   };
@@ -264,7 +264,7 @@ export default function BookingsPage() {
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Excel
             </button>
-            <button
+            {isAdmin && <button
               type="button"
               onClick={() =>
                 bookingService
@@ -281,7 +281,7 @@ export default function BookingsPage() {
             >
               <FileText className="h-3.5 w-3.5" />
               PDF
-            </button>
+            </button>}
             {hasActiveFilters && (
               <button
                 type="button"
