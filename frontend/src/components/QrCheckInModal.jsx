@@ -7,18 +7,16 @@ import {
   Loader2,
   X,
   ShieldCheck,
-  CheckSquare,
 } from 'lucide-react';
 import { bookingService } from '../services/bookingService';
 import { extractApiError } from '../services/api';
 import { useToast } from './ToastProvider';
 
-export default function QrCheckInModal({ isOpen = true, booking, onClose, onCheckedIn }) {
+export default function QrCheckInModal({ isOpen = true, booking, attendeeId = null, onClose, onCheckedIn }) {
   const toast = useToast();
   const [qrData, setQrData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
-  const [completing, setCompleting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -27,7 +25,7 @@ export default function QrCheckInModal({ isOpen = true, booking, onClose, onChec
     setLoading(true);
     setError('');
     bookingService
-      .getBookingQrToken(booking.id)
+      .getBookingQrToken(booking.id, attendeeId)
       .then((res) => {
         if (active) setQrData(res.data);
       })
@@ -40,7 +38,7 @@ export default function QrCheckInModal({ isOpen = true, booking, onClose, onChec
     return () => {
       active = false;
     };
-  }, [isOpen, booking]);
+  }, [isOpen, booking, attendeeId]);
 
   if (!isOpen || !booking) return null;
 
@@ -57,7 +55,7 @@ export default function QrCheckInModal({ isOpen = true, booking, onClose, onChec
       const res = await bookingService.verifyBookingQr(qrData.qrToken);
       setQrData((prev) => ({
         ...prev,
-        checkedInAt: res.data.checkedInAt || new Date().toISOString(),
+        checkedInAt: res.data.attendeeId ? (res.data.attendeeCheckedInAt || new Date().toISOString()) : (res.data.checkedInAt || new Date().toISOString()),
         checkedInByName: res.data.checkedInByName,
         attendanceStatus: res.data.attendanceStatus,
       }));
@@ -67,24 +65,6 @@ export default function QrCheckInModal({ isOpen = true, booking, onClose, onChec
       toast.error(extractApiError(err).message);
     } finally {
       setVerifying(false);
-    }
-  };
-
-  const handleMarkCompleted = async () => {
-    setCompleting(true);
-    try {
-      const res = await bookingService.completeBooking(booking.id);
-      setQrData((prev) => ({
-        ...prev,
-        completedAt: res.data.completedAt,
-        attendanceStatus: 'Completed',
-      }));
-      toast.success('Meeting marked as completed.');
-      if (onCheckedIn) onCheckedIn();
-    } catch (err) {
-      toast.error(extractApiError(err).message);
-    } finally {
-      setCompleting(false);
     }
   };
 
@@ -170,32 +150,17 @@ export default function QrCheckInModal({ isOpen = true, booking, onClose, onChec
                 </button>
               </div>
 
-              {qrData.checkedInAt ? (
+              {(attendeeId ? qrData.attendeeCheckedInAt : qrData.checkedInAt) ? (
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
                     <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                     <span>
-                      Checked in at {new Date(qrData.checkedInAt).toLocaleString()}
+                      Checked in at {new Date(attendeeId ? qrData.attendeeCheckedInAt : qrData.checkedInAt).toLocaleString()}
                     </span>
                   </div>
 
-                  {!booking.attendees?.some((a) => a.userId === booking.currentUserId) && !qrData.completedAt && (
-                    <button
-                      type="button"
-                      disabled={completing}
-                      onClick={handleMarkCompleted}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-600 hover:text-white disabled:opacity-60"
-                    >
-                      {completing ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <CheckSquare className="h-4 w-4" />
-                      )}
-                      {completing ? 'Recording Completion...' : 'Mark Meeting Completed'}
-                    </button>
-                  )}
                 </div>
-              ) : !booking.isInvitee && qrData.attendanceStatus === 'No-Show' ? (
+              ) : !attendeeId && !booking.isInvitee && qrData.attendanceStatus === 'No-Show' ? (
                 <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
                   Marked as No-Show (check-in window elapsed).
                 </div>

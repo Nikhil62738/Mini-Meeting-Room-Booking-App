@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import StatusBadge, { PriorityBadge } from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
+import QrCheckInModal from '../components/QrCheckInModal';
 import { bookingService } from '../services/bookingService';
 import { useSocket } from '../context/SocketContext';
 import { extractApiError } from '../services/api';
@@ -42,6 +43,7 @@ export default function ApprovalsPage() {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [actionId, setActionId] = useState(null);
+  const [qrTarget, setQrTarget] = useState(null);
 
   const fetchTeamBookings = useCallback(async () => {
     setLoading(true);
@@ -384,7 +386,7 @@ export default function ApprovalsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {attendeeRows.length > 0 ? attendeeRows.map((a) => (
+                    {attendeeRows.filter((a) => a.attendeeId !== a.organizerId).length > 0 ? attendeeRows.filter((a) => a.attendeeId !== a.organizerId).map((a) => (
                       <tr key={`${a.bookingId}-${a.attendeeId}`} className="hover:bg-slate-50/70">
                         <td className="px-5 py-3.5">
                           <p className="font-semibold text-slate-900">{a.roomName}</p>
@@ -410,7 +412,9 @@ export default function ApprovalsPage() {
                         <td className="px-5 py-3.5 text-xs text-slate-600">
                           {a.checkedInAt ? new Date(a.checkedInAt).toLocaleString() : '—'}
                         </td>
-                        <td className="px-5 py-3.5 text-right">—</td>
+                        <td className="px-5 py-3.5 text-right">
+                          {a.attendanceStatus !== 'Present' && <button type="button" onClick={() => setQrTarget(a)} className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-600 hover:text-white">QR Pass</button>}
+                        </td>
                       </tr>
                     )) : attendanceRows.map((b) => (
                       <tr key={b.id} className="hover:bg-slate-50/70"><td className="px-5 py-3.5">{b.roomName} · {formatReadableDate(b.bookingDate)}</td><td>{b.userName}</td><td>No invitees</td><td>{b.attendanceStatus}</td><td>{b.checkedInAt ? new Date(b.checkedInAt).toLocaleString() : '—'}</td><td>—</td></tr>
@@ -424,6 +428,8 @@ export default function ApprovalsPage() {
       )}
 
       {/* Reject Reason Modal */}
+      {qrTarget && <QrCheckInModal isOpen booking={{ id: qrTarget.bookingId }} attendeeId={qrTarget.attendeeId} onClose={() => setQrTarget(null)} onCheckedIn={fetchAttendance} />}
+
       {rejectTarget && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"

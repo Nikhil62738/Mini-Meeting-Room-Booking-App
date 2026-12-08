@@ -207,15 +207,6 @@ async function createBooking(req, res, next) {
         });
       }
 
-      if (req.user.role === 'Admin') {
-        attendeeMap.set(req.user._id.toString(), {
-          userId: req.user._id,
-          name: req.user.name,
-          email: req.user.email,
-          phone: req.user.phone || '',
-        });
-      }
-
       if (req.body.notifyTeam === true) {
         const deptFilter = req.user.role === 'Manager'
           ? { department: req.user.department || '__NO_MANAGER_DEPARTMENT__' }
@@ -1431,6 +1422,7 @@ async function cancelBooking(req, res, next) {
 async function getBookingQrToken(req, res, next) {
   try {
     const { id } = req.params;
+    const requestedAttendeeId = req.query.attendeeId ? String(req.query.attendeeId) : null;
     if (!validateObjectId(id)) {
       return res.status(400).json({
         success: false,
@@ -1449,7 +1441,9 @@ async function getBookingQrToken(req, res, next) {
     const isOwner = booking.userId?.toString() === req.user._id.toString();
     const isAttendee = booking.attendees?.some((item) => item.userId?.toString() === req.user._id.toString());
     const isPrivileged = req.user.role === 'Admin';
-    if (!isOwner && !isAttendee && !isPrivileged) {
+    const attendeeId = requestedAttendeeId || (isAttendee && !isOwner ? req.user._id.toString() : null);
+    const targetAttendee = attendeeId && booking.attendees.find((item) => item.userId?.toString() === attendeeId);
+    if ((!isOwner && !isAttendee && !isPrivileged) || (attendeeId && !targetAttendee) || (attendeeId && !isPrivileged && attendeeId !== req.user._id.toString())) {
       return res.status(403).json({
         success: false,
         message: 'Access denied. Only the booking owner or a manager/admin can access this QR token.',
@@ -1468,7 +1462,6 @@ async function getBookingQrToken(req, res, next) {
       await booking.save();
     }
 
-    const attendeeId = isAttendee && !isOwner ? req.user._id : null;
     const qrToken = signBookingQrToken({ ...booking.toObject(), attendeeId });
     const qrImageDataUrl = await generateBookingQrDataUrl(qrToken);
     return res.status(200).json({
@@ -1485,6 +1478,10 @@ async function getBookingQrToken(req, res, next) {
         checkedInAt: booking.checkedInAt,
         checkedInByName: booking.checkedInByName,
         attendanceStatus: booking.attendanceStatus || 'Pending',
+        attendeeId,
+        attendeeName: targetAttendee?.name || null,
+        attendeeCheckedInAt: targetAttendee?.checkedInAt || null,
+        attendeeAttendanceStatus: targetAttendee?.attendanceStatus || null,
         completedAt: booking.completedAt,
       },
     });
@@ -1816,6 +1813,7 @@ async function getAttendanceReport(req, res, next) {
       startTime: booking.startTime,
       endTime: booking.endTime,
       organizer: booking.userName,
+      organizerId: booking.userId?.toString() || null,
       attendeeId: attendee.userId,
       attendeeName: attendee.name,
       attendeeEmail: attendee.email,

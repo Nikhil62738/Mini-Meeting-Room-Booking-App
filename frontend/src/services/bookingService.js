@@ -127,8 +127,8 @@ export const bookingService = {
     return response.data;
   },
 
-  async getBookingQrToken(id) {
-    const response = await api.get(`/bookings/${id}/qr`);
+  async getBookingQrToken(id, attendeeId = null) {
+    const response = await api.get(`/bookings/${id}/qr`, { params: attendeeId ? { attendeeId } : {} });
     return response.data;
   },
 
